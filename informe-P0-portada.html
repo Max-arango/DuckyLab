@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700;900&family=Noto+Sans+SC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  @page { size: 794px 1123px; margin: 0; }
+  :root {
+    /* Cascade palette (palette.cascade --seed 7) */
+    --page-bg: #f1f0ef;
+    --header-fill: #504933;
+    --border: #cfcab8;
+    --accent: #87702a;
+    --text-primary: #1c1c1a;
+    --text-muted: #78766f;
+    --c-bg: #f1f0ef;
+    --c-accent: #87702a;
+    --c-text: #1c1c1a;
+    --c-muted: #78766f;
+    --c-mid: #504933;
+    --c-surface: #e8e7e4;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 794px; height: 1123px;
+    background: var(--c-bg); color: var(--c-text);
+    font-family: 'Inter', 'Noto Sans SC', sans-serif;
+  }
+  @media screen {
+    html { height: auto; display: flex; justify-content: center; min-height: 100vh; background: var(--c-bg); }
+    body { transform-origin: top center; scale: min(1, calc(100vw / 794), calc(100vh / 1123)); margin: 0 auto; box-shadow: 0 0 60px rgba(0,0,0,0.15); }
+  }
+  .cover { width: 794px; height: 1123px; position: relative; box-sizing: border-box;
+           border: none; outline: none; box-shadow: none; }
+  /* Layer 1: background grid (2% opacity) — clipped */
+  .layer1 { position: absolute; inset: 0; overflow: hidden; z-index: 1; }
+  .layer1 .grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(80, 73, 51, 0.05) 0.5px, transparent 0.5px),
+      linear-gradient(90deg, rgba(80, 73, 51, 0.05) 0.5px, transparent 0.5px);
+    background-size: 50px 50px;
+  }
+  /* Layer 2: thick vertical anchor line at 0.12*W */
+  .layer2 { position: absolute; inset: 0; z-index: 2; }
+  .vline {
+    position: absolute; left: 82px; top: 112px; bottom: 112px;
+    width: 6px; background: var(--c-mid);
+  }
+  /* Layer 3: content, X = 0.12*W + 40px = 135px */
+  .layer3 { position: absolute; inset: 0; z-index: 3; }
+  .kicker {
+    position: absolute; left: 148px; top: 168px; max-width: 560px;
+    font-size: 12pt; font-weight: 400; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--c-accent); opacity: 0.85;
+  }
+  .hero {
+    position: absolute; left: 148px; top: 300px; max-width: 600px;
+    font-size: 58pt; font-weight: 900; line-height: 1.15;
+    color: var(--c-text);
+  }
+  .hero .duck { color: var(--c-accent); }
+  .summary {
+    position: absolute; left: 148px; top: 610px; max-width: 476px;
+    font-size: 13.5pt; font-weight: 400; line-height: 1.6;
+    color: var(--c-text); opacity: 0.85;
+  }
+  .meta {
+    position: absolute; left: 148px; top: 880px; max-width: 500px;
+    font-size: 12.5pt; line-height: 1.7; color: var(--c-muted);
+  }
+  .meta b { color: var(--c-text); font-weight: 600; }
+  .footer {
+    position: absolute; left: 148px; bottom: 60px; max-width: 560px;
+    font-size: 10.5pt; letter-spacing: 3px; text-transform: uppercase;
+    color: var(--c-muted); opacity: 0.75;
+  }
+</style>
+</head>
+<body>
+  <div class="cover">
+    <div class="layer1"><div class="grid"></div></div>
+    <div class="layer2"><div class="vline"></div></div>
+    <div class="layer3">
+      <div class="kicker">Informe de viabilidad de infraestructura · Fase P0</div>
+      <div class="hero">DuckyLab<br>Auditoría de<br>infraestructura</div>
+      <div class="summary">
+        Diagnóstico verificable de capacidades de virtualización (KVM/QEMU,
+        Windows, Kali, macOS), tabla obligatoria de viabilidad, dimensionamiento
+        de recursos y costes, y decisión de arquitectura con proveedores
+        de ejecución intercambiables.
+      </div>
+      <div class="meta">
+        <b>Proyecto:</b> DuckyLab — IDE web de DuckyScript y laboratorio de ejecución<br>
+        <b>Fecha:</b> 1 de diciembre de 2026<br>
+        <b>Equipo:</b> Ingeniería full-stack · Arquitectura de seguridad · Virtualización
+      </div>
+      <div class="footer">Auditoría ejecutada con evidencia · scripts/p0_infra_audit.py</div>
+    </div>
+  </div>
+</body>
+</html>

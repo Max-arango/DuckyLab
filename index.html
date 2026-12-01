@@ -1,0 +1,2437 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuckyLab — IDE de DuckyScript y laboratorio de ejecución</title>
+<style>
+/* ============================================================
+   DuckyLab — IDE autocontenido (sin dependencias externas).
+   Dark mode técnico, inspirado en VS Code / JetBrains / Kali.
+   ============================================================ */
+:root {
+  --bg0: #0c0e12; --bg1: #12151c; --bg2: #171b24; --bg3: #1e2430;
+  --border: #262c38; --border2: #323a4a;
+  --fg0: #e8ecf3; --fg1: #a8b3c4; --fg2: #6b7688;
+  --accent: #ffd60a;        /* amarillo ducky propio (sin marcas ajenas) */
+  --accent-dim: #b8a000;
+  --blue: #4f9cf9; --green: #3fb950; --red: #f85149; --orange: #d29922;
+  --purple: #bc8cff; --cyan: #39c5cf;
+  --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace,
+          SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg0); color: var(--fg0); font-family: var(--sans);
+  font-size: 14px; display: flex; flex-direction: column; overflow: hidden;
+}
+button {
+  font-family: var(--sans); font-size: 12.5px; color: var(--fg0);
+  background: var(--bg3); border: 1px solid var(--border2);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--fg2); background: #232a38; }
+button:disabled { opacity: .38; cursor: not-allowed; }
+button.primary { background: var(--accent); color: #10120a; border-color: var(--accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #ffdf3d; }
+button.danger { color: #ffb0ab; border-color: #6e2a26; }
+button.danger:hover:not(:disabled) { background: #3a1d1b; }
+select, input[type=text] {
+  background: var(--bg2); color: var(--fg0); border: 1px solid var(--border2);
+  border-radius: 6px; padding: 4px 8px; font-size: 12.5px; max-width: 100%;
+}
+/* ---------------------------------------------------------- header */
+#topbar {
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+  background: var(--bg1); border-bottom: 1px solid var(--border);
+  flex-wrap: wrap; min-height: 46px;
+}
+#logo { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .5px; }
+#logo .duck {
+  width: 26px; height: 26px; border-radius: 6px; background: var(--accent);
+  color: #10120a; display: grid; place-items: center; font-size: 15px; font-weight: 800;
+}
+#logo small { color: var(--fg2); font-weight: 500; }
+.tb-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 880px) {
+  #topbar { gap: 6px; }
+  .tb-group { gap: 4px; }
+  select, input[type=text] { max-width: 150px; }
+}
+.tb-sep { width: 1px; height: 22px; background: var(--border2); margin: 0 2px; }
+#backend-chip, #mode-chip {
+  font-size: 11px; padding: 3px 9px; border-radius: 20px; border: 1px solid var(--border2);
+  color: var(--fg1); white-space: nowrap;
+}
+#mode-chip.local { color: var(--cyan); border-color: #1d4e54; }
+#mode-chip.api { color: var(--green); border-color: #1d5c33; }
+/* ---------------------------------------------------------- layout */
+#workspace { flex: 1; display: flex; min-height: 0; }
+#sidebar {
+  width: 230px; min-width: 170px; background: var(--bg1);
+  border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+}
+#center { flex: 1; display: flex; flex-direction: column; min-width: 240px; min-height: 0; }
+#rightbar {
+  width: 340px; min-width: 260px; background: var(--bg1);
+  border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+}
+@media (max-width: 1100px) { #rightbar { width: 300px; } }
+@media (max-width: 880px) {
+  #workspace { flex-direction: column; overflow-y: auto; }
+  #sidebar, #rightbar { width: 100%; min-width: 0; border: none; border-bottom: 1px solid var(--border); }
+  body { overflow: auto; }
+  #center { min-height: 420px; }
+}
+/* sidebar */
+.side-tabs { display: flex; border-bottom: 1px solid var(--border); }
+.side-tabs button {
+  flex: 1; border: none; border-radius: 0; background: transparent;
+  padding: 8px 4px; color: var(--fg2); font-size: 12px;
+}
+.side-tabs button.active { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.side-pane { flex: 1; overflow-y: auto; padding: 8px; display: none; min-height: 0; }
+.side-pane.active { display: block; }
+.side-pane h3 { margin: 10px 2px 6px; font-size: 11px; text-transform: uppercase; color: var(--fg2); letter-spacing: 1px; }
+.proj-item {
+  padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px;
+  margin-bottom: 6px; cursor: pointer; display: flex; justify-content: space-between; gap: 6px;
+}
+.proj-item:hover { border-color: var(--border2); background: var(--bg2); }
+.proj-item.active { border-color: var(--accent-dim); }
+.proj-item .name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-item .meta { color: var(--fg2); font-size: 10.5px; }
+.proj-item .actions { display: flex; gap: 4px; }
+.proj-item .actions button { padding: 2px 6px; font-size: 11px; }
+.tpl-item { padding: 7px 9px; border: 1px dashed var(--border2); border-radius: 7px; margin-bottom: 6px; cursor: pointer; font-size: 12.5px; }
+.tpl-item:hover { border-color: var(--accent-dim); }
+.tpl-item small { display: block; color: var(--fg2); margin-top: 2px; }
+.hist-item { font-size: 11.5px; padding: 6px 8px; border-left: 2px solid var(--border2); margin-bottom: 5px; color: var(--fg1); }
+.hist-item b { color: var(--fg0); font-weight: 600; }
+.hist-item.ok { border-color: var(--green); }
+.hist-item.err { border-color: var(--red); }
+.hist-item.stop { border-color: var(--orange); }
+/* editor */
+#editor-wrap { flex: 1; display: flex; min-height: 0; position: relative; background: var(--bg0); }
+#gutter {
+  width: 52px; background: var(--bg1); border-right: 1px solid var(--border);
+  overflow: hidden; user-select: none; flex-shrink: 0;
+}
+#gutter-inner { font-family: var(--mono); font-size: 13px; line-height: 21px; }
+.gutter-line { text-align: right; padding-right: 10px; color: var(--fg2); position: relative; cursor: pointer; }
+.gutter-line.bp::before {
+  content: ""; position: absolute; left: 8px; top: 4px; width: 11px; height: 11px;
+  border-radius: 50%; background: var(--red);
+}
+.gutter-line.current { color: var(--accent); font-weight: 700; }
+#editor-scroll { flex: 1; overflow: auto; position: relative; min-height: 0; }
+#editor-layer { position: relative; font-family: var(--mono); font-size: 13px; line-height: 21px; }
+#hl-pre, #code-textarea {
+  margin: 0; padding: 8px 12px; font-family: var(--mono); font-size: 13px;
+  line-height: 21px; white-space: pre; border: none; background: transparent;
+  width: max-content; min-width: 100%;
+}
+#hl-pre { pointer-events: none; color: var(--fg0); min-height: 100%; }
+#code-textarea {
+  color: transparent; caret-color: var(--fg0); resize: none; outline: none;
+  position: absolute; inset: 0; height: 100%; overflow: hidden;
+  border-radius: 0; font-variant-ligatures: none;
+}
+#code-textarea::selection { background: rgba(79,156,249,.35); }
+#current-line-box {
+  position: absolute; left: 0; right: 0; height: 21px;
+  background: rgba(255,214,10,.08); border-top: 1px solid rgba(255,214,10,.25);
+  border-bottom: 1px solid rgba(255,214,10,.25); pointer-events: none;
+}
+.err-underline { border-bottom: 1.5px wavy var(--red); }
+/* keyword colors (tema propio) */
+.k-cmd { color: var(--accent); font-weight: 600; }
+.k-var { color: var(--purple); }
+.k-num { color: var(--blue); }
+.k-str { color: #a5d6a7; }
+.k-cmt { color: var(--fg2); font-style: italic; }
+.k-ctl { color: var(--orange); font-weight: 600; }
+.k-err { color: var(--red); }
+/* bottom console */
+#bottom {
+  height: 215px; min-height: 130px; border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; background: var(--bg1);
+}
+#bottom-tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); align-items: center; }
+#bottom-tabs button {
+  border: none; background: transparent; color: var(--fg2); padding: 6px 10px; font-size: 12px;
+  border-radius: 6px 6px 0 0;
+}
+#bottom-tabs button.active { color: var(--fg0); background: var(--bg2); }
+#bottom-tabs .spacer { flex: 1; }
+#bottom-body { flex: 1; overflow: auto; padding: 6px 10px; font-family: var(--mono); font-size: 12.5px; }
+.log-line { padding: 1px 0; white-space: pre-wrap; }
+.log-line .ln { color: var(--fg2); }
+.log-warn { color: var(--orange); }
+.log-error { color: var(--red); }
+.log-info { color: var(--fg1); }
+.log-ok { color: var(--green); }
+.tbl-timeline { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tbl-timeline td, .tbl-timeline th { border-bottom: 1px solid var(--border); padding: 3px 8px; text-align: left; }
+.tbl-timeline th { color: var(--fg2); font-weight: 600; position: sticky; top: 0; background: var(--bg1); }
+.vars-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; font-size: 12.5px; }
+.vars-grid .vname { color: var(--purple); }
+.keylog-line { color: var(--fg1); padding: 1px 0; }
+.keylog-line b { color: var(--cyan); font-weight: 500; }
+/* rightbar */
+.right-tabs { display: flex; border-bottom: 1px solid var(--border); }
+.right-tabs button {
+  flex: 1; border: none; border-radius: 0; background: transparent; padding: 8px 4px;
+  color: var(--fg2); font-size: 12px;
+}
+.right-tabs button.active { color: var(--cyan); border-bottom: 2px solid var(--cyan); }
+.right-pane { flex: 1; overflow-y: auto; display: none; min-height: 0; flex-direction: column; }
+.right-pane.active { display: flex; }
+/* desktop simulado */
+#desktop-area { padding: 10px; }
+#desktop-frame {
+  aspect-ratio: 16 / 10; width: 100%; background: #10141c;
+  border: 1px solid var(--border2); border-radius: 8px; overflow: hidden;
+  position: relative; font-size: 11px;
+}
+#desktop-banner {
+  position: absolute; z-index: 30; top: 6px; left: 6px; right: 6px;
+  background: rgba(210,153,34,.15); border: 1px solid var(--orange);
+  color: var(--orange); font-size: 10px; padding: 3px 8px; border-radius: 6px;
+  text-align: center;
+}
+.desktop-bar {
+  height: 22px; background: var(--bg3); border-top: 1px solid var(--border2);
+  position: absolute; bottom: 0; left: 0; right: 0; display: flex; align-items: center;
+  gap: 4px; padding: 0 6px; z-index: 20;
+}
+.desktop-bar .app-btn {
+  background: var(--bg2); border: 1px solid var(--border2); font-size: 10px;
+  padding: 2px 8px; border-radius: 4px; color: var(--fg1); cursor: default;
+}
+.desktop-bar .clock { margin-left: auto; color: var(--fg2); font-size: 10px; }
+.desk-win {
+  position: absolute; background: var(--bg2); border: 1px solid var(--border2);
+  border-radius: 6px; overflow: hidden; display: flex; flex-direction: column;
+  min-width: 120px; box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+.desk-win.focused { border-color: var(--blue); }
+.desk-win .win-title {
+  background: var(--bg3); color: var(--fg1); font-size: 10.5px; padding: 3px 8px;
+  display: flex; justify-content: space-between;
+}
+.desk-win .win-body { padding: 6px; overflow: auto; flex: 1; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; color: var(--fg0); }
+.desk-win .win-note { color: var(--orange); font-size: 9.5px; padding: 2px 8px 5px; }
+.desk-status { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 11.5px; color: var(--fg1); }
+.desk-status .pill { border: 1px solid var(--border2); border-radius: 14px; padding: 2px 9px; }
+.desk-status .pill.on { color: var(--green); border-color: #1d5c33; }
+.vm-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.vm-list { padding: 0 10px 10px; }
+.vm-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 12px; }
+.vm-card .vm-name { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+.badge { font-size: 10px; padding: 2px 8px; border-radius: 12px; border: 1px solid var(--border2); }
+.badge.ok { color: var(--green); border-color: #1d5c33; }
+.badge.no { color: var(--red); border-color: #6e2a26; }
+.badge.sim { color: var(--cyan); border-color: #1d4e54; }
+.vm-card .vm-reason { color: var(--fg2); font-size: 11px; margin-top: 4px; }
+.vm-card select { margin-top: 6px; width: 100%; }
+/* debugger */
+.dbg-toolbar { display: flex; gap: 6px; padding: 8px 10px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.dbg-state { padding: 8px 10px; font-size: 12px; color: var(--fg1); border-bottom: 1px solid var(--border); }
+.dbg-state b { color: var(--accent); }
+.dbg-section { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.dbg-section h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; color: var(--fg2); letter-spacing: 1px; }
+.bp-list { font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.bp-chip { border: 1px solid #6e2a26; color: #ffb0ab; border-radius: 12px; padding: 1px 8px; cursor: pointer; }
+/* docs */
+.docs-body { padding: 12px; font-size: 13px; line-height: 1.55; overflow-y: auto; flex: 1; }
+.docs-body h2 { font-size: 16px; margin: 18px 0 8px; color: var(--accent); }
+.docs-body h3 { font-size: 13.5px; margin: 14px 0 6px; color: var(--cyan); }
+.docs-body code, .docs-body pre {
+  font-family: var(--mono); font-size: 12px; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.docs-body code { padding: 1px 5px; }
+.docs-body pre { padding: 9px 11px; overflow-x: auto; line-height: 1.5; }
+.docs-body .warn { border-left: 3px solid var(--orange); background: rgba(210,153,34,.08); padding: 8px 10px; border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 12.5px; }
+.docs-body .ok { border-left: 3px solid var(--green); background: rgba(63,185,80,.07); padding: 8px 10px; border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 12.5px; }
+.docs-toc { position: sticky; top: 0; background: var(--bg1); padding: 8px 0 4px; }
+.docs-toc select { width: 100%; }
+/* hover tooltip del editor */
+#hover-tip {
+  position: absolute; z-index: 50; max-width: 420px; background: #0a0d13;
+  border: 1px solid var(--border2); border-radius: 8px; padding: 10px 12px;
+  font-size: 12px; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.5); line-height: 1.5;
+}
+#hover-tip .cmd { color: var(--accent); font-weight: 700; font-family: var(--mono); }
+#hover-tip .st { color: var(--cyan); font-size: 11px; }
+#hover-tip pre { font-family: var(--mono); font-size: 11.5px; background: var(--bg2); padding: 6px 8px; border-radius: 6px; margin: 6px 0; }
+#hover-tip .exp { color: var(--fg1); }
+#hover-tip .impl { color: var(--green); font-size: 11px; margin-top: 4px; }
+#hover-tip .impl.pend { color: var(--orange); }
+#hover-tip .impl.dev { color: var(--fg2); }
+/* autocompletado */
+#autocomplete {
+  position: absolute; z-index: 60; background: #0a0d13; border: 1px solid var(--border2);
+  border-radius: 8px; overflow: hidden; display: none; min-width: 240px; max-width: 340px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+#autocomplete .ac-item { padding: 5px 10px; font-family: var(--mono); font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; }
+#autocomplete .ac-item.sel, #autocomplete .ac-item:hover { background: var(--bg3); }
+#autocomplete .ac-item small { color: var(--fg2); font-size: 10px; }
+/* modal genérico */
+#modal-back {
+  position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none;
+  z-index: 90; place-items: center; padding: 16px;
+}
+#modal-back.show { display: grid; }
+#modal {
+  background: var(--bg1); border: 1px solid var(--border2); border-radius: 10px;
+  padding: 16px; width: min(480px, 100%); max-height: 80vh; overflow: auto;
+}
+#modal h3 { margin: 0 0 10px; font-size: 15px; }
+#modal .row { margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+#modal .row label { font-size: 12px; color: var(--fg1); }
+#modal .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+/* notificación */
+#toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--bg3); border: 1px solid var(--border2); border-radius: 8px;
+  padding: 8px 16px; font-size: 12.5px; z-index: 100; display: none;
+  max-width: 90vw;
+}
+#toast.err { border-color: #6e2a26; color: #ffb0ab; }
+#toast.ok { border-color: #1d5c33; color: #8ee8a4; }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div id="logo"><span class="duck">D</span><span>DuckyLab<small>· DuckyScript IDE &amp; laboratorio</small></span></div>
+  <div class="tb-sep"></div>
+  <div class="tb-group">
+    <button id="btn-run" class="primary" title="Ejecutar payload (F5)">▶ Ejecutar</button>
+    <button id="btn-debug" title="Depurar: se pausa en breakpoints (F9)">🐞 Depurar</button>
+    <button id="btn-pause" title="Pausar">⏸</button>
+    <button id="btn-step" title="Paso a paso (siguiente instrucción)">⤵ Paso</button>
+    <button id="btn-step-over" title="Paso sobre funciones">⏭ Sobre</button>
+    <button id="btn-resume" title="Reanudar">⏵ Seguir</button>
+    <button id="btn-stop" class="danger" title="Detener inmediatamente">■</button>
+    <button id="btn-format" title="Formatear: mayúsculas en comandos, recorta espacios, colapsa líneas vacías">⌁ Formatear</button>
+  </div>
+  <div class="tb-sep"></div>
+  <div class="tb-group">
+    <label for="sel-machine" style="font-size:11px;color:var(--fg2)">Destino</label>
+    <select id="sel-machine"></select>
+    <label for="sel-layout" style="font-size:11px;color:var(--fg2)">Teclado</label>
+    <select id="sel-layout">
+      <option value="en-us">Inglés EE. UU.</option>
+      <option value="es-es">Español España</option>
+      <option value="es-419">Español Latinoamérica</option>
+    </select>
+    <label for="sel-speed" style="font-size:11px;color:var(--fg2)">Velocidad</label>
+    <select id="sel-speed" title="Escala de los DELAY en el simulador">
+      <option value="1">1× (tiempos reales)</option>
+      <option value="0.5" selected>2×</option>
+      <option value="0.1">10×</option>
+      <option value="0.01">100×</option>
+    </select>
+  </div>
+  <span style="flex:1"></span>
+  <span id="mode-chip" class="local">modo local (motor integrado)</span>
+</div>
+<div id="workspace">
+  <div id="sidebar">
+    <div class="side-tabs">
+      <button data-pane="projects" class="active">Proyectos</button>
+      <button data-pane="templates">Plantillas</button>
+      <button data-pane="history">Historial</button>
+    </div>
+    <div id="pane-projects" class="side-pane active">
+      <h3>Proyectos</h3>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button id="btn-new-proj" style="flex:1">＋ Nuevo</button>
+        <button id="btn-import" title="Importar .txt">⬆ Importar</button>
+        <button id="btn-export" title="Exportar .txt">⬇ Exportar</button>
+      </div>
+      <div id="proj-list"></div>
+      <h3>Versiones del proyecto</h3>
+      <div id="version-list"></div>
+      <input type="file" id="file-import" accept=".txt,.duck" style="display:none">
+    </div>
+    <div id="pane-templates" class="side-pane">
+      <h3>Payloads educativos (inocuos)</h3>
+      <div id="tpl-list"></div>
+    </div>
+    <div id="pane-history" class="side-pane">
+      <h3>Ejecuciones (locales)</h3>
+      <div id="hist-list"></div>
+    </div>
+  </div>
+  <div id="center">
+    <div id="editor-wrap">
+      <div id="gutter"><div id="gutter-inner"></div></div>
+      <div id="editor-scroll">
+        <div id="editor-layer">
+          <div id="current-line-box"></div>
+          <pre id="hl-pre"></pre>
+          <textarea id="code-textarea" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        </div>
+      </div>
+      <div id="hover-tip"></div>
+      <div id="autocomplete"></div>
+    </div>
+    <div id="bottom">
+      <div id="bottom-tabs">
+        <button data-tab="console" class="active">Consola</button>
+        <button data-tab="timeline">Timeline</button>
+        <button data-tab="keys">Teclas</button>
+        <button data-tab="vars">Variables</button>
+        <span class="spacer"></span>
+        <span id="exec-status" style="font-size:11px;color:var(--fg2);padding-right:8px">—</span>
+      </div>
+      <div id="bottom-body"></div>
+    </div>
+  </div>
+  <div id="rightbar">
+    <div class="right-tabs">
+      <button data-rpane="lab" class="active">Laboratorio</button>
+      <button data-rpane="dbg">Debugger</button>
+      <button data-rpane="docs">Documentación</button>
+    </div>
+    <div id="rpane-lab" class="right-pane active">
+      <div id="desktop-area">
+        <div id="desktop-frame"><div id="desktop-banner">SIMULADO — escritorio de prueba, no es una VM ni un SO real</div></div>
+        <div class="desk-status" id="desk-status"></div>
+        <div class="vm-actions">
+          <button id="btn-desk-reset">↺ Reiniciar escritorio</button>
+          <button id="btn-snap">📷 Snapshot</button>
+          <button id="btn-restore">⏪ Restaurar</button>
+        </div>
+      </div>
+      <div class="vm-list" id="vm-list"></div>
+    </div>
+    <div id="rpane-dbg" class="right-pane">
+      <div class="dbg-toolbar">
+        <button id="dbg-bp-add">＋ Breakpoint en línea…</button>
+        <button id="dbg-bp-clear">Limpiar breakpoints</button>
+      </div>
+      <div class="dbg-state" id="dbg-state">Estado: <b>inactivo</b></div>
+      <div class="dbg-section"><h4>Breakpoints</h4><div class="bp-list" id="bp-list">—</div></div>
+      <div class="dbg-section"><h4>Contexto (variables)</h4><div class="vars-grid" id="dbg-vars">—</div></div>
+      <div class="dbg-section"><h4>Errores de ejecución</h4><div id="dbg-errors" style="font-size:12px;color:var(--fg1)">—</div></div>
+    </div>
+    <div id="rpane-docs" class="right-pane">
+      <div class="docs-toc"><select id="docs-select"></select></div>
+      <div class="docs-body" id="docs-body"></div>
+    </div>
+  </div>
+</div>
+<div id="modal-back"><div id="modal"></div></div>
+<div id="toast"></div>
+<script>
+"use strict";
+/* ==================================================================
+   DuckyLab — motor DuckyScript en JavaScript (port del motor Python
+   engine/duckylab_engine). Mismo esquema de eventos y semántica:
+   enteros 0–65535, IF/WHILE/FUNCTION, STRING/STRINGLN + bloques,
+   RANDOM_*, HOLD/RELEASE, lock-keys simuladas, comandos de dispositivo
+   aceptados como no-op con advertencia, REPEAT legado 1.0.
+   ================================================================== */
+const DATA = {"layouts":{"en-us":{"a":[[4,[],"A","a"]],"A":[[4,["SHIFT"],"A","a"]],"b":[[5,[],"B","b"]],"B":[[5,["SHIFT"],"B","b"]],"c":[[6,[],"C","c"]],"C":[[6,["SHIFT"],"C","c"]],"d":[[7,[],"D","d"]],"D":[[7,["SHIFT"],"D","d"]],"e":[[8,[],"E","e"]],"E":[[8,["SHIFT"],"E","e"]],"f":[[9,[],"F","f"]],"F":[[9,["SHIFT"],"F","f"]],"g":[[10,[],"G","g"]],"G":[[10,["SHIFT"],"G","g"]],"h":[[11,[],"H","h"]],"H":[[11,["SHIFT"],"H","h"]],"i":[[12,[],"I","i"]],"I":[[12,["SHIFT"],"I","i"]],"j":[[13,[],"J","j"]],"J":[[13,["SHIFT"],"J","j"]],"k":[[14,[],"K","k"]],"K":[[14,["SHIFT"],"K","k"]],"l":[[15,[],"L","l"]],"L":[[15,["SHIFT"],"L","l"]],"m":[[16,[],"M","m"]],"M":[[16,["SHIFT"],"M","m"]],"n":[[17,[],"N","n"]],"N":[[17,["SHIFT"],"N","n"]],"o":[[18,[],"O","o"]],"O":[[18,["SHIFT"],"O","o"]],"p":[[19,[],"P","p"]],"P":[[19,["SHIFT"],"P","p"]],"q":[[20,[],"Q","q"]],"Q":[[20,["SHIFT"],"Q","q"]],"r":[[21,[],"R","r"]],"R":[[21,["SHIFT"],"R","r"]],"s":[[22,[],"S","s"]],"S":[[22,["SHIFT"],"S","s"]],"t":[[23,[],"T","t"]],"T":[[23,["SHIFT"],"T","t"]],"u":[[24,[],"U","u"]],"U":[[24,["SHIFT"],"U","u"]],"v":[[25,[],"V","v"]],"V":[[25,["SHIFT"],"V","v"]],"w":[[26,[],"W","w"]],"W":[[26,["SHIFT"],"W","w"]],"x":[[27,[],"X","x"]],"X":[[27,["SHIFT"],"X","x"]],"y":[[28,[],"Y","y"]],"Y":[[28,["SHIFT"],"Y","y"]],"z":[[29,[],"Z","z"]],"Z":[[29,["SHIFT"],"Z","z"]],"1":[[30,[],"1","1"]],"2":[[31,[],"2","2"]],"3":[[32,[],"3","3"]],"4":[[33,[],"4","4"]],"5":[[34,[],"5","5"]],"6":[[35,[],"6","6"]],"7":[[36,[],"7","7"]],"8":[[37,[],"8","8"]],"9":[[38,[],"9","9"]],"0":[[39,[],"0","0"]],"!":[[30,["SHIFT"],"1","1"]],"@":[[31,["SHIFT"],"2","2"]],"#":[[32,["SHIFT"],"3","3"]],"$":[[33,["SHIFT"],"4","4"]],"%":[[34,["SHIFT"],"5","5"]],"^":[[35,["SHIFT"],"6","6"]],"&":[[36,["SHIFT"],"7","7"]],"*":[[37,["SHIFT"],"8","8"]],"(":[[38,["SHIFT"],"9","9"]],")":[[39,["SHIFT"],"0","0"]],"-":[[45,[],"MINUS","minus"]],"_":[[45,["SHIFT"],"MINUS","minus"]],"=":[[46,[],"EQUAL","equal"]],"+":[[46,["SHIFT"],"EQUAL","equal"]],"[":[[47,[],"LBRACKET","lbracket"]],"{":[[47,["SHIFT"],"LBRACKET","lbracket"]],"]":[[48,[],"RBRACKET","rbracket"]],"}":[[48,["SHIFT"],"RBRACKET","rbracket"]],"\\":[[49,[],"BACKSLASH","backslash"]],"|":[[49,["SHIFT"],"BACKSLASH","backslash"]],";":[[51,[],"SEMICOLON","semicolon"]],":":[[51,["SHIFT"],"SEMICOLON","semicolon"]],"'":[[52,[],"APOSTROPHE","apostrophe"]],"\"":[[52,["SHIFT"],"APOSTROPHE","apostrophe"]],",":[[54,[],"COMMA","comma"]],"<":[[54,["SHIFT"],"COMMA","comma"]],".":[[55,[],"DOT","dot"]],">":[[55,["SHIFT"],"DOT","dot"]],"/":[[56,[],"SLASH","slash"]],"?":[[56,["SHIFT"],"SLASH","slash"]],"`":[[53,[],"GRAVE","grave"]],"~":[[53,["SHIFT"],"GRAVE","grave"]]," ":[[44,[],"SPACE","space"]],"\n":[[40,[],"ENTER","enter"]],"\t":[[43,[],"TAB","tab"]]},"es-es":{"a":[[4,[],"A","a"]],"A":[[4,["SHIFT"],"A","a"]],"b":[[5,[],"B","b"]],"B":[[5,["SHIFT"],"B","b"]],"c":[[6,[],"C","c"]],"C":[[6,["SHIFT"],"C","c"]],"d":[[7,[],"D","d"]],"D":[[7,["SHIFT"],"D","d"]],"e":[[8,[],"E","e"]],"E":[[8,["SHIFT"],"E","e"]],"f":[[9,[],"F","f"]],"F":[[9,["SHIFT"],"F","f"]],"g":[[10,[],"G","g"]],"G":[[10,["SHIFT"],"G","g"]],"h":[[11,[],"H","h"]],"H":[[11,["SHIFT"],"H","h"]],"i":[[12,[],"I","i"]],"I":[[12,["SHIFT"],"I","i"]],"j":[[13,[],"J","j"]],"J":[[13,["SHIFT"],"J","j"]],"k":[[14,[],"K","k"]],"K":[[14,["SHIFT"],"K","k"]],"l":[[15,[],"L","l"]],"L":[[15,["SHIFT"],"L","l"]],"m":[[16,[],"M","m"]],"M":[[16,["SHIFT"],"M","m"]],"n":[[17,[],"N","n"]],"N":[[17,["SHIFT"],"N","n"]],"o":[[18,[],"O","o"]],"O":[[18,["SHIFT"],"O","o"]],"p":[[19,[],"P","p"]],"P":[[19,["SHIFT"],"P","p"]],"q":[[20,[],"Q","q"]],"Q":[[20,["SHIFT"],"Q","q"]],"r":[[21,[],"R","r"]],"R":[[21,["SHIFT"],"R","r"]],"s":[[22,[],"S","s"]],"S":[[22,["SHIFT"],"S","s"]],"t":[[23,[],"T","t"]],"T":[[23,["SHIFT"],"T","t"]],"u":[[24,[],"U","u"]],"U":[[24,["SHIFT"],"U","u"]],"v":[[25,[],"V","v"]],"V":[[25,["SHIFT"],"V","v"]],"w":[[26,[],"W","w"]],"W":[[26,["SHIFT"],"W","w"]],"x":[[27,[],"X","x"]],"X":[[27,["SHIFT"],"X","x"]],"y":[[28,[],"Y","y"]],"Y":[[28,["SHIFT"],"Y","y"]],"z":[[29,[],"Z","z"]],"Z":[[29,["SHIFT"],"Z","z"]],"1":[[30,[],"1","1"]],"2":[[31,[],"2","2"]],"3":[[32,[],"3","3"]],"4":[[33,[],"4","4"]],"5":[[34,[],"5","5"]],"6":[[35,[],"6","6"]],"7":[[36,[],"7","7"]],"8":[[37,[],"8","8"]],"9":[[38,[],"9","9"]],"0":[[39,[],"0","0"]],"º":[[53,[],"GRAVE","grave"]],"ª":[[53,["SHIFT"],"GRAVE","grave"]],"!":[[30,["SHIFT"],"1","1"]],"|":[[30,["ALTGR"],"1","1"]],"¡":[[30,["ALTGR","SHIFT"],"1","1"]],"\"":[[31,["SHIFT"],"2","2"]],"@":[[31,["ALTGR"],"2","2"]],"·":[[32,["SHIFT"],"3","3"]],"#":[[32,["ALTGR"],"3","3"]],"£":[[32,["ALTGR","SHIFT"],"3","3"]],"$":[[33,["SHIFT"],"4","4"]],"~":[[33,["ALTGR"],"4","4"]],"%":[[34,["SHIFT"],"5","5"]],"&":[[35,["SHIFT"],"6","6"]],"¬":[[35,["ALTGR"],"6","6"]],"/":[[36,["SHIFT"],"7","7"]],"{":[[36,["ALTGR"],"7","7"]],"(":[[37,["SHIFT"],"8","8"]],"[":[[37,["ALTGR"],"8","8"]],")":[[38,["SHIFT"],"9","9"]],"]":[[38,["ALTGR"],"9","9"]],"=":[[39,["SHIFT"],"0","0"]],"}":[[39,["ALTGR"],"0","0"]],"?":[[52,["SHIFT"],"APOSTROPHE","apostrophe"]],"¿":[[52,["ALTGR","SHIFT"],"APOSTROPHE","apostrophe"]],"+":[[46,[],"EQUAL","equal"]],"*":[[46,["SHIFT"],"EQUAL","equal"]],"ñ":[[51,[],"SEMICOLON","semicolon"]],"Ñ":[[51,["SHIFT"],"SEMICOLON","semicolon"]],"ç":[[49,[],"BACKSLASH","backslash"]],"Ç":[[49,["SHIFT"],"BACKSLASH","backslash"]],",":[[54,[],"COMMA","comma"]],";":[[54,["SHIFT"],"COMMA","comma"]],".":[[55,[],"DOT","dot"]],":":[[55,["SHIFT"],"DOT","dot"]],"-":[[45,[],"MINUS","minus"]],"_":[[45,["SHIFT"],"MINUS","minus"]],"<":[[100,[],"ISO_LESS","iso_less"]],">":[[100,["SHIFT"],"ISO_LESS","iso_less"]],"\\":[[53,["ALTGR"],"GRAVE","grave"]]," ":[[44,[],"SPACE","space"]],"\n":[[40,[],"ENTER","enter"]],"\t":[[43,[],"TAB","tab"]]},"es-419":{"a":[[4,[],"A","a"]],"A":[[4,["SHIFT"],"A","a"]],"b":[[5,[],"B","b"]],"B":[[5,["SHIFT"],"B","b"]],"c":[[6,[],"C","c"]],"C":[[6,["SHIFT"],"C","c"]],"d":[[7,[],"D","d"]],"D":[[7,["SHIFT"],"D","d"]],"e":[[8,[],"E","e"]],"E":[[8,["SHIFT"],"E","e"]],"f":[[9,[],"F","f"]],"F":[[9,["SHIFT"],"F","f"]],"g":[[10,[],"G","g"]],"G":[[10,["SHIFT"],"G","g"]],"h":[[11,[],"H","h"]],"H":[[11,["SHIFT"],"H","h"]],"i":[[12,[],"I","i"]],"I":[[12,["SHIFT"],"I","i"]],"j":[[13,[],"J","j"]],"J":[[13,["SHIFT"],"J","j"]],"k":[[14,[],"K","k"]],"K":[[14,["SHIFT"],"K","k"]],"l":[[15,[],"L","l"]],"L":[[15,["SHIFT"],"L","l"]],"m":[[16,[],"M","m"]],"M":[[16,["SHIFT"],"M","m"]],"n":[[17,[],"N","n"]],"N":[[17,["SHIFT"],"N","n"]],"o":[[18,[],"O","o"]],"O":[[18,["SHIFT"],"O","o"]],"p":[[19,[],"P","p"]],"P":[[19,["SHIFT"],"P","p"]],"q":[[20,[],"Q","q"]],"Q":[[20,["SHIFT"],"Q","q"]],"r":[[21,[],"R","r"]],"R":[[21,["SHIFT"],"R","r"]],"s":[[22,[],"S","s"]],"S":[[22,["SHIFT"],"S","s"]],"t":[[23,[],"T","t"]],"T":[[23,["SHIFT"],"T","t"]],"u":[[24,[],"U","u"]],"U":[[24,["SHIFT"],"U","u"]],"v":[[25,[],"V","v"]],"V":[[25,["SHIFT"],"V","v"]],"w":[[26,[],"W","w"]],"W":[[26,["SHIFT"],"W","w"]],"x":[[27,[],"X","x"]],"X":[[27,["SHIFT"],"X","x"]],"y":[[28,[],"Y","y"]],"Y":[[28,["SHIFT"],"Y","y"]],"z":[[29,[],"Z","z"]],"Z":[[29,["SHIFT"],"Z","z"]],"1":[[30,[],"1","1"]],"2":[[31,[],"2","2"]],"3":[[32,[],"3","3"]],"4":[[33,[],"4","4"]],"5":[[34,[],"5","5"]],"6":[[35,[],"6","6"]],"7":[[36,[],"7","7"]],"8":[[37,[],"8","8"]],"9":[[38,[],"9","9"]],"0":[[39,[],"0","0"]],"|":[[53,[],"GRAVE","grave"]],"°":[[53,["SHIFT"],"GRAVE","grave"]],"!":[[30,["SHIFT"],"1","1"]],"¡":[[30,["ALTGR","SHIFT"],"1","1"]],"\"":[[31,["SHIFT"],"2","2"]],"@":[[31,["ALTGR"],"2","2"]],"#":[[32,["SHIFT"],"3","3"]],"·":[[32,["ALTGR"],"3","3"]],"$":[[33,["SHIFT"],"4","4"]],"%":[[34,["SHIFT"],"5","5"]],"&":[[35,["SHIFT"],"6","6"]],"¬":[[35,["ALTGR"],"6","6"]],"/":[[36,["SHIFT"],"7","7"]],"{":[[36,["ALTGR"],"7","7"]],"(":[[37,["SHIFT"],"8","8"]],"[":[[37,["ALTGR"],"8","8"]],")":[[38,["SHIFT"],"9","9"]],"]":[[38,["ALTGR"],"9","9"]],"=":[[39,["SHIFT"],"0","0"]],"}":[[39,["ALTGR"],"0","0"]],"?":[[52,["SHIFT"],"APOSTROPHE","apostrophe"]],"¿":[[52,["ALTGR","SHIFT"],"APOSTROPHE","apostrophe"]],"+":[[46,[],"EQUAL","equal"]],"*":[[46,["SHIFT"],"EQUAL","equal"]],"ñ":[[51,[],"SEMICOLON","semicolon"]],"Ñ":[[51,["SHIFT"],"SEMICOLON","semicolon"]],"~":[[51,["ALTGR"],"SEMICOLON","semicolon"]],",":[[54,[],"COMMA","comma"]],";":[[54,["SHIFT"],"COMMA","comma"]],".":[[55,[],"DOT","dot"]],":":[[55,["SHIFT"],"DOT","dot"]],"-":[[45,[],"MINUS","minus"]],"_":[[45,["SHIFT"],"MINUS","minus"]],"<":[[100,[],"ISO_LESS","iso_less"]],">":[[100,["SHIFT"],"ISO_LESS","iso_less"]],"\\":[[100,["ALTGR"],"ISO_LESS","iso_less"]]," ":[[44,[],"SPACE","space"]],"\n":[[40,[],"ENTER","enter"]],"\t":[[43,[],"TAB","tab"]]}},"dead":{"es-es":{"´":[52,[],"APOSTROPHE","apostrophe"],"`":[47,[],"LBRACKET","bracket_left"],"¨":[52,["SHIFT"],"APOSTROPHE","apostrophe"],"^":[47,["SHIFT"],"LBRACKET","bracket_left"],"~":[51,["ALTGR"],"SEMICOLON","semicolon"]},"es-419":{"´":[47,[],"LBRACKET","bracket_left"],"¨":[47,["SHIFT"],"LBRACKET","bracket_left"],"`":[49,["ALTGR"],"BACKSLASH","backslash"],"^":[52,["ALTGR"],"APOSTROPHE","apostrophe"]}},"dead_composition":{"´":{"a":"á","e":"é","i":"í","o":"ó","u":"ú","y":"ý","c":"ć","A":"Á","E":"É","I":"Í","O":"Ó","U":"Ú","Y":"Ý","C":"Ć"},"`":{"a":"à","e":"è","i":"ì","o":"ò","u":"ù","A":"À","E":"È","I":"Ì","O":"Ò","U":"Ù"},"¨":{"u":"ü","a":"ä","e":"ë","i":"ï","o":"ö","U":"Ü","A":"Ä","E":"Ë","I":"Ï","O":"Ö"},"^":{"a":"â","e":"ê","i":"î","o":"ô","u":"û","A":"Â","E":"Ê","I":"Î","O":"Ô","U":"Û"},"~":{"a":"ã","o":"õ","n":"ñ","A":"Ã","O":"Õ","N":"Ñ"}},"keys":{"ENTER":[40,[],"ENTER","ret"],"ESC":[41,[],"ESC","esc"],"BACKSPACE":[42,[],"BACKSPACE","backspace"],"DELETE":[76,[],"DELETE","delete"],"UP":[82,[],"UP","up"],"DOWN":[81,[],"DOWN","down"],"LEFT":[80,[],"LEFT","left"],"RIGHT":[79,[],"RIGHT","right"],"PAGEUP":[75,[],"PAGEUP","pgup"],"PAGEDOWN":[78,[],"PAGEDOWN","pgdn"],"HOME":[74,[],"HOME","home"],"END":[77,[],"END","end"],"INSERT":[73,[],"INSERT","insert"],"PRINTSCREEN":[70,[],"PRINTSCREEN","sysrq"],"MENU":[101,[],"MENU",""],"PAUSE":[72,[],"PAUSE","pause"],"BREAK":[72,[],"PAUSE","pause"],"TAB":[43,[],"TAB","tab"],"SPACE":[44,[],"SPACE","spc"],"CAPSLOCK":[57,[],"CAPSLOCK","caps_lock"],"NUMLOCK":[83,[],"NUMLOCK","num_lock"],"SCROLLOCK":[71,[],"SCROLLOCK","scroll_lock"],"F1":[58,[],"F1","f1"],"F2":[59,[],"F2","f2"],"F3":[60,[],"F3","f3"],"F4":[61,[],"F4","f4"],"F5":[62,[],"F5","f5"],"F6":[63,[],"F6","f6"],"F7":[64,[],"F7","f7"],"F8":[65,[],"F8","f8"],"F9":[66,[],"F9","f9"],"F10":[67,[],"F10","f10"],"F11":[68,[],"F11","f11"],"F12":[69,[],"F12","f12"],"A":[4,[],"A","a"],"B":[5,[],"B","b"],"C":[6,[],"C","c"],"D":[7,[],"D","d"],"E":[8,[],"E","e"],"F":[9,[],"F","f"],"G":[10,[],"G","g"],"H":[11,[],"H","h"],"I":[12,[],"I","i"],"J":[13,[],"J","j"],"K":[14,[],"K","k"],"L":[15,[],"L","l"],"M":[16,[],"M","m"],"N":[17,[],"N","n"],"O":[18,[],"O","o"],"P":[19,[],"P","p"],"Q":[20,[],"Q","q"],"R":[21,[],"R","r"],"S":[22,[],"S","s"],"T":[23,[],"T","t"],"U":[24,[],"U","u"],"V":[25,[],"V","v"],"W":[26,[],"W","w"],"X":[27,[],"X","x"],"Y":[28,[],"Y","y"],"Z":[29,[],"Z","z"],"0":[39,[],"0","0"],"1":[30,[],"1","1"],"2":[31,[],"2","2"],"3":[32,[],"3","3"],"4":[33,[],"4","4"],"5":[34,[],"5","5"],"6":[35,[],"6","6"],"7":[36,[],"7","7"],"8":[37,[],"8","8"],"9":[38,[],"9","9"]},"modifiers":{"CTRL":[224,[],"LCTRL","ctrl"],"SHIFT":[225,[],"LSHIFT","shift"],"ALT":[226,[],"LALT","alt"],"GUI":[227,[],"LGUI","meta_l"],"ALTGR":[230,[],"RALT","alt_r"]},"commands":[{"name":"STRING","syntax":"STRING <texto>","version":"1.0 / 3.0","category":"texto","description":"Escribe texto como pulsaciones de teclado (mayúsculas con SHIFT automáticamente).","example":"STRING Hola mundo","expected":"El texto se escribe en la aplicación con foco.","status":"implemented"},{"name":"STRINGLN","syntax":"STRINGLN <texto>","version":"1.0 / 3.0","category":"texto","description":"Como STRING pero finaliza pulsando ENTER.","example":"STRINGLN echo hola","expected":"Escribe la línea y pulsa ENTER.","status":"implemented"},{"name":"STRING (bloque)","syntax":"STRING … END_STRING","version":"3.0","category":"texto","description":"Colapsa varias líneas en una sola: elimina saltos y espacios iniciales (se unen con un espacio).","example":"STRING\n  línea1\n  línea2\nEND_STRING","expected":"Escribe 'línea1 línea2' en una sola línea.","status":"implemented"},{"name":"STRINGLN (bloque)","syntax":"STRINGLN … END_STRINGLN","version":"3.0","category":"texto","description":"Here-doc: conserva saltos de línea y elimina la primera tabulación de cada línea; cada línea acaba con ENTER.","example":"STRINGLN\n\techo a\n\techo b\nEND_STRINGLN","expected":"Escribe dos líneas con ENTER al final de cada una.","status":"implemented"},{"name":"STRING_DELAY","syntax":"STRING_DELAY n","version":"—","category":"texto","description":"No aparece en la referencia rápida oficial de DS3 consultada; NO implementado para no inventar sintaxis.","example":"—","expected":"—","status":"pending"},{"name":"DELAY","syntax":"DELAY <ms>","version":"1.0 / 3.0","category":"timing","description":"Pausa en milisegundos (mínimo oficial 20; admite variable). En el simulador se escala con el control de velocidad.","example":"DELAY 1000","expected":"El payload espera 1 segundo.","status":"implemented"},{"name":"ENTER","syntax":"ENTER","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Enter.","example":"ENTER","expected":"Nueva línea / confirmación.","status":"implemented"},{"name":"SPACE","syntax":"SPACE","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Espacio.","example":"SPACE","expected":"Espacio.","status":"implemented"},{"name":"TAB","syntax":"TAB","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Tabulador.","example":"TAB","expected":"Tabulación.","status":"implemented"},{"name":"ESCAPE","syntax":"ESC | ESCAPE","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Escape.","example":"ESCAPE","expected":"Cierra diálogos / menús.","status":"implemented"},{"name":"BACKSPACE","syntax":"BACKSPACE","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Retroceso.","example":"BACKSPACE","expected":"Borra el carácter anterior.","status":"implemented"},{"name":"DELETE","syntax":"DELETE | DEL","version":"1.0 / 3.0","category":"teclas","description":"Pulsa Suprimir.","example":"DEL","expected":"Borra el carácter siguiente.","status":"implemented"},{"name":"cursores","syntax":"UP DOWN LEFT RIGHT (alias *ARROW)","version":"1.0 / 3.0","category":"teclas","description":"Teclas de cursor (UPARROW, DOWNARROW, LEFTARROW, RIGHTARROW son alias oficiales).","example":"DOWN","expected":"Mueve el cursor/selección.","status":"implemented"},{"name":"PAGEUP/PAGEDOWN","syntax":"PAGEUP | PAGEDOWN","version":"1.0 / 3.0","category":"teclas","description":"Re Pág / Av Pág.","example":"PAGEUP","expected":"Desplazamiento de página.","status":"implemented"},{"name":"HOME/END","syntax":"HOME | END","version":"1.0 / 3.0","category":"teclas","description":"Inicio / Fin.","example":"HOME","expected":"Mueve el cursor al inicio/fin.","status":"implemented"},{"name":"INSERT","syntax":"INSERT","version":"1.0 / 3.0","category":"teclas","description":"Tecla Insertar.","example":"INSERT","expected":"Conmuta inserción.","status":"implemented"},{"name":"PRINTSCREEN","syntax":"PRINTSCREEN","version":"1.0 / 3.0","category":"teclas","description":"Captura de pantalla.","example":"PRINTSCREEN","expected":"Captura al portapapeles del host.","status":"implemented"},{"name":"MENU/APP","syntax":"MENU | APP","version":"1.0 / 3.0","category":"teclas","description":"Tecla de menú contextual.","example":"MENU","expected":"Abre el menú contextual.","status":"implemented"},{"name":"PAUSE/BREAK","syntax":"PAUSE | BREAK","version":"1.0 / 3.0","category":"teclas","description":"Teclas Pausa / Interrumpir.","example":"PAUSE","expected":"Pausa del sistema.","status":"implemented"},{"name":"F1–F12","syntax":"F1 … F12","version":"1.0 / 3.0","category":"teclas","description":"Teclas de función.","example":"F5","expected":"Acción de la tecla de función.","status":"implemented"},{"name":"F0","syntax":"F0","version":"—","category":"teclas","description":"Aparece en la referencia oficial pero no tiene scancode HID estándar; no implementado.","example":"—","expected":"—","status":"pending"},{"name":"CTRL/CONTROL","syntax":"CTRL <tecla>","version":"1.0 / 3.0","category":"modificadores","description":"Mantén Control y pulsa tecla.","example":"CTRL s","expected":"Combo Ctrl+S.","status":"implemented"},{"name":"SHIFT","syntax":"SHIFT <tecla>","version":"1.0 / 3.0","category":"modificadores","description":"Mantén Shift y pulsa tecla.","example":"SHIFT a","expected":"Letra mayúscula.","status":"implemented"},{"name":"ALT","syntax":"ALT <tecla>","version":"1.0 / 3.0","category":"modificadores","description":"Mantén Alt y pulsa tecla.","example":"ALT F4","expected":"Combo Alt+F4.","status":"implemented"},{"name":"GUI/WINDOWS/COMMAND","syntax":"GUI <tecla> (alias: WINDOWS, COMMAND en macOS)","version":"1.0 / 3.0","category":"modificadores","description":"Tecla de sistema (Win/⌘).","example":"GUI r","expected":"Abre Ejecutar en Windows.","status":"implemented"},{"name":"OPTION","syntax":"OPTION <tecla>","version":"3.0 (mac)","category":"modificadores","description":"Alt en teclados macOS (alias de ALT).","example":"COMMAND OPTION d","expected":"Combo ⌘+⌥+D.","status":"implemented"},{"name":"combos encadenados","syntax":"MOD MOD … <tecla>","version":"1.0 / 3.0","category":"modificadores","description":"Los modificadores se encadenan de forma arbitraria.","example":"CTRL ALT DELETE","expected":"Combo Ctrl+Alt+Supr.","status":"implemented"},{"name":"INJECT_MOD","syntax":"INJECT_MOD <mod…>","version":"3.0","category":"modificadores","description":"Pulsa y suelta modificadores sin tecla adicional.","example":"INJECT_MOD GUI","expected":"Pulsación del modificador solo.","status":"implemented"},{"name":"HOLD/RELEASE","syntax":"HOLD <tecla> … RELEASE <tecla>","version":"3.0","category":"modificadores","description":"Mantiene y libera teclas (varias simultáneas).","example":"HOLD SHIFT\nSTRING abc\nRELEASE SHIFT","expected":"Escribe ABC con Shift mantenido.","status":"implemented"},{"name":"modificador suelto (legado)","syntax":"CTRL  |  SHIFT  (línea propia)","version":"1.0","category":"modificadores","description":"En DuckyScript 1.0 un modificador solo en su línea lo pulsaba; el motor lo acepta como pulsación de modificadores (semántica INJECT_MOD).","example":"SHIFT","expected":"Pulsa y suelta Shift.","status":"implemented"},{"name":"CAPSLOCK/NUMLOCK/SCROLLOCK","syntax":"CAPSLOCK | NUMLOCK | SCROLLOCK","version":"1.0 / 3.0","category":"bloqueo","description":"Conmutan el bloqueo. En entorno virtual actualizan el estado interno de bloqueo simulado.","example":"CAPSLOCK","expected":"Alterna Bloq Mayús.","status":"simulated"},{"name":"WAIT_FOR_CAPS_ON/OFF/CHANGE","syntax":"WAIT_FOR_CAPS_ON | _OFF | _CHANGE","version":"3.0","category":"bloqueo","description":"Esperan el LED del host. En entorno virtual: se comprueba el estado simulado; si no se cumple, continúa con advertencia (no hay LED real observable).","example":"CAPSLOCK\nWAIT_FOR_CAPS_ON","expected":"Resuelve inmediatamente (estado simulado activo).","status":"simulated"},{"name":"WAIT_FOR_NUM_* / WAIT_FOR_SCROLL_*","syntax":"WAIT_FOR_NUM_ON … | WAIT_FOR_SCROLL_ON …","version":"3.0","category":"bloqueo","description":"Análogo a WAIT_FOR_CAPS_*.","example":"WAIT_FOR_NUM_ON","expected":"Continúa con advertencia.","status":"simulated"},{"name":"SAVE/RESTORE_HOST_KEYBOARD_LOCK_STATE","syntax":"SAVE_HOST_KEYBOARD_LOCK_STATE / RESTORE_…","version":"3.0","category":"bloqueo","description":"Guarda/restaura el estado de bloqueo (interno en entorno virtual).","example":"SAVE_HOST_KEYBOARD_LOCK_STATE","expected":"Estado guardado/restaurado.","status":"simulated"},{"name":"RANDOM_LOWERCASE_LETTER","syntax":"RANDOM_LOWERCASE_LETTER","version":"3.0","category":"aleatorio","description":"Inyecta una letra minúscula aleatoria.","example":"RANDOM_LOWERCASE_LETTER","expected":"Letra a–z inyectada.","status":"implemented"},{"name":"RANDOM_UPPERCASE_LETTER","syntax":"RANDOM_UPPERCASE_LETTER","version":"3.0","category":"aleatorio","description":"Inyecta una letra mayúscula aleatoria.","example":"RANDOM_UPPERCASE_LETTER","expected":"Letra A–Z inyectada.","status":"implemented"},{"name":"RANDOM_LETTER","syntax":"RANDOM_LETTER","version":"3.0","category":"aleatorio","description":"Inyecta una letra cualquiera.","example":"RANDOM_LETTER","expected":"Letra inyectada.","status":"implemented"},{"name":"RANDOM_NUMBER","syntax":"RANDOM_NUMBER","version":"3.0","category":"aleatorio","description":"Inyecta un dígito aleatorio.","example":"RANDOM_NUMBER","expected":"Dígito inyectado.","status":"implemented"},{"name":"RANDOM_SPECIAL","syntax":"RANDOM_SPECIAL","version":"3.0","category":"aleatorio","description":"Inyecta un carácter especial aleatorio (si existe en la distribución; si no, advertencia).","example":"RANDOM_SPECIAL","expected":"Carácter especial inyectado.","status":"implemented"},{"name":"RANDOM_CHAR","syntax":"RANDOM_CHAR","version":"3.0","category":"aleatorio","description":"Inyecta letra o dígito aleatorio.","example":"RANDOM_CHAR","expected":"Alfanumérico inyectado.","status":"implemented"},{"name":"$_RANDOM_INT","syntax":"VAR $X = $_RANDOM_INT","version":"3.0","category":"aleatorio","description":"Entero aleatorio entre $_RANDOM_MIN y $_RANDOM_MAX (settables 0–65535).","example":"VAR $X = $_RANDOM_INT","expected":"$X recibe un valor aleatorio en el rango.","status":"implemented"},{"name":"VAR","syntax":"VAR $NOMBRE = <expr>","version":"3.0","category":"variables","description":"Declara e inicializa una variable (entero sin signo 0–65535 o booleano).","example":"VAR $CONTADOR = 0","expected":"Variable inicializada.","status":"implemented"},{"name":"asignación","syntax":"$NOMBRE = <expr>","version":"3.0","category":"variables","description":"Reasignación (el ejemplo oficial usa $FOO = ( $FOO + 1 )).","example":"$CONTADOR = ( $CONTADOR + 1 )","expected":"Variable actualizada.","status":"implemented"},{"name":"DEFINE","syntax":"DEFINE #NOMBRE <valor>","version":"3.0","category":"variables","description":"Constante de compilación: sustitución textual en el momento del parseo.","example":"DEFINE #MENSAJE Hola\nSTRING #MENSAJE","expected":"Escribe 'Hola'.","status":"implemented"},{"name":"operadores","syntax":"+ - * / % ^ · == != < > <= >= · && || · & | >> <<","version":"3.0","category":"variables","description":"Aritmética (con envolvimiento 16 bits), comparaciones, lógicos de cortocircuito y bit a bit. Paréntesis recomendados (oficialmente exigidos para precedencia).","example":"VAR $R = ( ( 2 ^ 10 ) % 1024 )","expected":"$R = 0.","status":"implemented"},{"name":"IF/ELSE IF/ELSE/END_IF","syntax":"IF ( c ) THEN … ELSE IF ( c ) THEN … ELSE … END_IF","version":"3.0","category":"control","description":"Estructura condicional con elipsis ELSE IF y ELSE.","example":"IF ( $X > 5 ) THEN\nSTRING alto\nELSE IF ( $X > 2 ) THEN\nSTRING medio\nELSE\nSTRING bajo\nEND_IF","expected":"Escribe alto/medio/bajo según $X.","status":"implemented"},{"name":"WHILE/END_WHILE","syntax":"WHILE ( c ) … END_WHILE","version":"3.0","category":"control","description":"Bucle mientras la condición sea verdadera. En laboratorio hay guardia contra bucles infinitos (max_loop_iterations).","example":"VAR $I = 0\nWHILE ( $I < 3 )\nSTRINGLN paso\n$I = ( $I + 1 )\nEND_WHILE","expected":"Escribe 'paso' tres veces.","status":"implemented"},{"name":"FUNCTION/END_FUNCTION","syntax":"FUNCTION f() … END_FUNCTION","version":"3.0","category":"control","description":"Define una función; llamada como f(). Variables globales.","example":"FUNCTION SALUDA()\nSTRINGLN hola\nEND_FUNCTION\nSALUDA()","expected":"Escribe 'hola'.","status":"implemented"},{"name":"RETURN","syntax":"RETURN [<expr>]","version":"3.0","category":"control","description":"Termina la función devolviendo entero o booleano.","example":"FUNCTION UNO()\nRETURN 1\nEND_FUNCTION","expected":"La función devuelve 1.","status":"implemented"},{"name":"RESTART_PAYLOAD","syntax":"RESTART_PAYLOAD","version":"3.0","category":"control","description":"Reinicia el payload desde el principio (guardia: máx. 5 reinicios en laboratorio).","example":"RESTART_PAYLOAD","expected":"El payload vuelve a empezar.","status":"implemented"},{"name":"STOP_PAYLOAD","syntax":"STOP_PAYLOAD","version":"3.0","category":"control","description":"Detiene la ejecución.","example":"STOP_PAYLOAD","expected":"Payload detenido.","status":"implemented"},{"name":"RESET","syntax":"RESET","version":"3.0","category":"control","description":"Vacía el búfer de pulsaciones del dispositivo.","example":"RESET","expected":"Búfer vaciado.","status":"implemented"},{"name":"REPEAT","syntax":"REPEAT <n>","version":"1.0 (legado)","category":"control","description":"Legado DS 1.0: repite n veces la instrucción de inyección anterior. No aparece en la referencia rápida DS3; se conserva por compatibilidad con payloads 1.0.","example":"STRINGLN hola\nREPEAT 3","expected":"Escribe 'hola' cuatro veces (la original + 3).","status":"implemented"},{"name":"$_JITTER_ENABLED / $_JITTER_MAX","syntax":"$_JITTER_ENABLED = TRUE · $_JITTER_MAX = 50","version":"3.0","category":"timing","description":"Aleatoriza el tiempo entre pulsaciones (0–JITTER_MAX ms por tecla).","example":"$_JITTER_ENABLED = TRUE","expected":"Pulsaciones con retardo aleatorio.","status":"implemented"},{"name":"ATTACKMODE","syntax":"ATTACKMODE HID [STORAGE] [VID_ PID_ MAN_ PROD_ SERIAL_]","version":"3.0","category":"dispositivo","description":"Configura el modo USB del dispositivo físico. En entorno virtual no hay bus USB: no-op con advertencia.","example":"ATTACKMODE HID","expected":"Advertencia; no afecta a la VM.","status":"device_only"},{"name":"LED_OFF/LED_R/LED_G","syntax":"LED_R","version":"3.0","category":"dispositivo","description":"LEDs del dispositivo físico. Sin efecto virtual.","example":"LED_G","expected":"Advertencia; no-op.","status":"device_only"},{"name":"WAIT_FOR_BUTTON_PRESS / BUTTON_DEF / ENABLE/DISABLE_BUTTON","syntax":"WAIT_FOR_BUTTON_PRESS · BUTTON_DEF … END_BUTTON","version":"3.0","category":"dispositivo","description":"Botón físico del Rubber Ducky. El cuerpo de BUTTON_DEF no se ejecuta en entorno virtual.","example":"BUTTON_DEF\nSTRINGLN botón\nEND_BUTTON","expected":"Bloque registrado pero no ejecutado; advertencia.","status":"device_only"},{"name":"HIDE_PAYLOAD / RESTORE_PAYLOAD","syntax":"HIDE_PAYLOAD","version":"3.0","category":"dispositivo","description":"Oculta inject.bin/seed.bin en la MicroSD. No aplicable.","example":"HIDE_PAYLOAD","expected":"Advertencia; no-op.","status":"device_only"},{"name":"EXFIL / $_EXFIL_MODE_ENABLED","syntax":"EXFIL $V","version":"3.0","category":"dispositivo","description":"Exfiltración por keystroke reflection a loot.bin. NO implementada en el motor por diseño (educativo, sin exfiltración).","example":"EXFIL $V","expected":"Advertencia; no-op.","status":"device_only"},{"name":"SAVEKEYS / MATCH","syntax":"SAVEKEYS","version":"2.x","category":"dispositivo","description":"Solo Key Croc (keylogging/deferred). No implementado.","example":"—","expected":"Advertencia; no-op.","status":"device_only"},{"name":"QUACK / storage","syntax":"QUACK <archivo>","version":"2.x","category":"dispositivo","description":"Ejecuta payload desde la MicroSD del dispositivo. No aplicable a entornos virtuales.","example":"—","expected":"Advertencia; no-op.","status":"device_only"},{"name":"Keystroke Reflection","syntax":"$_EXFIL_MODE_ENABLED = TRUE","version":"3.0","category":"dispositivo","description":"Exfiltración mediante LEDs de bloqueo. No implementada (no hay LED de host real ni exfiltración).","example":"—","expected":"Advertencia; no-op.","status":"device_only"},{"name":"$_OS (extensión OS_DETECT)","syntax":"IF ( $_OS == WINDOWS ) THEN","version":"3.0 (extensión)","category":"dispositivo","description":"Parcial: $_OS está disponible en el motor con el SO objetivo del entorno seleccionado (WINDOWS/MACOS/LINUX); la detección real por LEDs del dispositivo no se simula.","example":"IF ( $_OS == LINUX ) THEN\nSTRINGLN linux\nEND_IF","expected":"Funciona con el SO objetivo configurado.","status":"simulated"}]};
+const MODIFIERS = { CTRL: "CTRL", CONTROL: "CTRL", SHIFT: "SHIFT", ALT: "ALT",
+  GUI: "GUI", WINDOWS: "GUI", COMMAND: "GUI", OPTION: "ALT" };
+const KEYS = { ENTER: "ENTER", SPACE: "SPACE", TAB: "TAB", ESC: "ESC",
+  ESCAPE: "ESC", BACKSPACE: "BACKSPACE", BS: "BACKSPACE", DELETE: "DELETE",
+  DEL: "DELETE", UP: "UP", UPARROW: "UP", DOWN: "DOWN", DOWNARROW: "DOWN",
+  LEFT: "LEFT", LEFTARROW: "LEFT", RIGHT: "RIGHT", RIGHTARROW: "RIGHT",
+  PAGEUP: "PAGEUP", PAGEDOWN: "PAGEDOWN", HOME: "HOME", END: "END",
+  INSERT: "INSERT", PRINTSCREEN: "PRINTSCREEN", MENU: "MENU", APP: "MENU",
+  PAUSE: "PAUSE", BREAK: "BREAK" };
+for (let i = 1; i <= 12; i++) KEYS["F" + i] = "F" + i;
+"abcdefghijklmnopqrstuvwxyz".split("").forEach(c => { KEYS[c] = c.toUpperCase(); KEYS[c.toUpperCase()] = c.toUpperCase(); });
+"0123456789".split("").forEach(d => KEYS[d] = d);
+const LOCK_KEYS = new Set(["CAPSLOCK", "NUMLOCK", "SCROLLOCK"]);
+const RANDOM_CMD = { RANDOM_LOWERCASE_LETTER: "lower", RANDOM_UPPERCASE_LETTER: "upper",
+  RANDOM_LETTER: "letter", RANDOM_NUMBER: "number", RANDOM_SPECIAL: "special",
+  RANDOM_CHAR: "char" };
+const WAIT_CMD = { WAIT_FOR_CAPS_ON: "caps_on", WAIT_FOR_CAPS_OFF: "caps_off",
+  WAIT_FOR_CAPS_CHANGE: "caps_change", WAIT_FOR_NUM_ON: "num_on",
+  WAIT_FOR_NUM_OFF: "num_off", WAIT_FOR_NUM_CHANGE: "num_change",
+  WAIT_FOR_SCROLL_ON: "scroll_on", WAIT_FOR_SCROLL_OFF: "scroll_off",
+  WAIT_FOR_SCROLL_CHANGE: "scroll_change", WAIT_FOR_BUTTON_PRESS: "button" };
+const DEVICE_CMD = new Set(["ATTACKMODE", "SAVE_ATTACKMODE", "RESTORE_ATTACKMODE",
+  "LED_OFF", "LED_R", "LED_G", "LED_SETUP", "DISABLE_BUTTON", "ENABLE_BUTTON",
+  "HIDE_PAYLOAD", "RESTORE_PAYLOAD", "SAVE_HOST_KEYBOARD_LOCK_STATE",
+  "RESTORE_HOST_KEYBOARD_LOCK_STATE", "EXFIL", "SAVEKEYS", "MATCH", "QUACK"]);
+const OS_RESERVED = new Set(["WINDOWS", "MACOS", "LINUX", "CHROMEOS", "ANDROID", "IOS"]);
+const REPEATABLE = new Set(["Text", "Combo", "Delay", "RandomChar"]);
+
+/* ------------------------------------------------------------- lexer */
+function tokenizeLine(text, lineNo) {
+  const toks = []; let i = 0;
+  const VAR_RE = /^\$[A-Za-z_][A-Za-z0-9_]*/, CONST_RE = /^#[A-Za-z_][A-Za-z0-9_]*/,
+        NUM_RE = /^\d+/, WORD_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
+  const OPS = ["==", "!=", "<=", ">=", "&&", "||", ">>", "<<", "+", "-", "*", "/", "%",
+               "^", "<", ">", "&", "|", "(", ")", ",", "="];
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === " " || ch === "\t") { i++; continue; }
+    const col = i + 1, rest = text.slice(i);
+    let m;
+    if ((m = VAR_RE.exec(rest))) { toks.push({ type: "VAR", value: m[0], line: lineNo, col }); i += m[0].length; continue; }
+    if ((m = CONST_RE.exec(rest))) { toks.push({ type: "CONST", value: m[0], line: lineNo, col }); i += m[0].length; continue; }
+    if ((m = NUM_RE.exec(rest))) { toks.push({ type: "NUM", value: m[0], line: lineNo, col }); i += m[0].length; continue; }
+    if ((m = WORD_RE.exec(rest))) { toks.push({ type: "WORD", value: m[0], line: lineNo, col }); i += m[0].length; continue; }
+    const op = OPS.find(o => rest.startsWith(o));
+    if (op) { toks.push({ type: "OP", value: op, line: lineNo, col }); i += op.length; continue; }
+    throw { code: "DUCKY-L001", line: lineNo, col, message: `carácter no reconocido: '${ch}'` };
+  }
+  toks.push({ type: "EOL", value: "", line: lineNo, col: text.length + 1 });
+  return toks;
+}
+
+/* ------------------------------------------------------------ parser */
+const OPS2 = ["||","&&","==","!=","<=",">=","<",">","&","|","<<",">>","+","-","*","/","%","^"];
+class Expr { constructor(line, col) { this.line = line; this.col = col; } }
+class NumExpr extends Expr { constructor(line, col, value) { super(line, col); this.value = value; } }
+class BoolExpr extends Expr { constructor(line, col, value) { super(line, col); this.value = value; } }
+class VarExpr extends Expr { constructor(line, col, name) { super(line, col); this.name = name; } }
+class OSNameExpr extends Expr { constructor(line, col, value) { super(line, col); this.value = value; } }
+class BinExpr extends Expr { constructor(line, col, op, l, r) { super(line, col); this.op = op; this.left = l; this.right = r; } }
+class UnExpr extends Expr { constructor(line, col, op, o) { super(line, col); this.op = op; this.operand = o; } }
+
+class Parser {
+  constructor(source, file) {
+    this.source = source; this.file = file || "<payload>";
+    this.defines = {}; this.stack = []; this.fns = new Set(); this.out = [];
+  }
+  err(msg, line, col, code) { return { code: code || "DUCKY-S001", line, col: col || 1, message: msg, file: this.file }; }
+  suggest(w) {
+    const cands = Object.keys(MODIFIERS).concat(Object.keys(KEYS), Object.keys(RANDOM_CMD),
+      Object.keys(WAIT_CMD), Array.from(DEVICE_CMD),
+      ["STRING","STRINGLN","DELAY","VAR","IF","WHILE","FUNCTION","RETURN","REPEAT","HOLD","RELEASE",
+       "INJECT_MOD","STOP_PAYLOAD","RESTART_PAYLOAD","RESET","DEFINE","END_STRING","END_STRINGLN",
+       "END_IF","END_WHILE","END_FUNCTION","REM","REM_BLOCK","ELSE"]);
+    let best = null, bestD = 0;
+    for (const c of cands) {
+      const d = similar(w.toUpperCase(), c);
+      if (d > bestD) { bestD = d; best = c; }
+    }
+    return best && bestD > 0.6 ? ` ¿quiso decir '${best}'?` : "";
+  }
+  preprocess() {
+    const lines = this.source.split("\n"), out = [];
+    let inBlock = false;
+    for (let idx = 0; idx < lines.length; idx++) {
+      const lineNo = idx + 1, stripped = lines[idx].trim();
+      if (inBlock) { if (stripped === "END_REM") inBlock = false; continue; }
+      if (stripped === "") continue;
+      if (stripped.startsWith("REM_BLOCK")) { inBlock = true; continue; }
+      if (stripped === "REM" || stripped.startsWith("REM ")) continue;
+      const fw = stripped.split(/\s+/)[0].toUpperCase();
+      if (fw === "DEFINE") {
+        const m = /^DEFINE\s+(#[A-Za-z_][A-Za-z0-9_]*)\s+(.*)$/.exec(stripped);
+        if (!m) throw this.err("sintaxis DEFINE: DEFINE #NOMBRE valor", lineNo, 1);
+        this.defines[m[1]] = m[2]; continue;
+      }
+      out.push([lineNo, stripped]);
+    }
+    if (inBlock) throw this.err("REM_BLOCK sin END_REM", lines.length, 1, "DUCKY-S010");
+    if (Object.keys(this.defines).length)
+      out.forEach(p => { for (const [k, v] of Object.entries(this.defines))
+        p[1] = p[1].replace(new RegExp(k.replace(/[#]/g, "\\$#") + "(?![A-Za-z0-9_])", "g"), v); });
+    return out;
+  }
+  currentBody() {
+    if (!this.stack.length) return this.out;
+    const top = this.stack[this.stack.length - 1];
+    if (!top.body) throw this.err(`bloque ${top.kind} sin cuerpo`, top.node.line, 1);
+    return top.body;
+  }
+  pushBlock(node, kind, body) { this.stack.push({ node, kind, body: body || null }); }
+  popBlock(kind, line, col) {
+    const top = this.stack[this.stack.length - 1];
+    if (!top || top.kind !== kind)
+      throw this.err(`${kind} sin bloque abierto (abierto: ${top ? top.kind : "ninguno"})`, line, col, "DUCKY-S009");
+    this.stack.pop();
+  }
+  collectFns(lines) { for (const [, t] of lines) { const m = /^FUNCTION\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(t); if (m) this.fns.add(m[1]); } }
+  parse() {
+    const lines = this.preprocess();
+    this.collectFns(lines);
+    let i = 0;
+    while (i < lines.length) i += this.parseLine(lines[i][1], lines[i][0], lines, i);
+    if (this.stack.length) {
+      const top = this.stack[this.stack.length - 1];
+      throw this.err(`bloque ${top.kind} sin cerrar (falta END_…)`, top.node.line, 1, "DUCKY-S010");
+    }
+    return this.out;
+  }
+  parseLine(text, lineNo, lines, i) {
+    const parts = text.split(/\s+/), cmd0 = parts[0].toUpperCase();
+    const col = text.length - text.trimStart().length + 1;
+    // igual que el motor Python (split(None,1)): el separador colapsa,
+    // el resto del texto es literal
+    const rest = text.trimStart().slice(parts[0].length).replace(/^\s+/, "");
+    const isElseIf = cmd0 === "ELSE" && /^ELSE\s+IF\b/i.test(text);
+    const cmd = isElseIf ? "ELSE IF" : cmd0;
+
+    if (cmd === "STRING" || cmd === "STRINGLN") return this.parseString(cmd, rest, lineNo, lines, i);
+    if (cmd === "DELAY") { this.currentBody().push({ kind: "Delay", line: lineNo, col, ms: this.parseExpr(rest, lineNo) }); return 1; }
+    if (cmd === "VAR" || /^\s*\$/.test(text)) return this.parseAssign(text, lineNo, col);
+    if (cmd === "IF" || cmd === "ELSE" || cmd === "ELSE IF" || cmd === "END_IF") return this.parseIf(text, cmd, lineNo, col);
+    if (cmd === "WHILE") {
+      const cond = this.parseCond("WHILE", rest, lineNo, col);
+      const node = { kind: "While", line: lineNo, col, cond, body: [] };
+      this.currentBody().push(node); this.pushBlock(node, "WHILE", node.body); return 1;
+    }
+    if (cmd === "END_WHILE") { this.popBlock("WHILE", lineNo, col); return 1; }
+    if (cmd === "FUNCTION") {
+      const m = /^FUNCTION\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*$/.exec(text);
+      if (!m) throw this.err("sintaxis: FUNCTION nombre()", lineNo, col);
+      const node = { kind: "FunctionDef", line: lineNo, col, name: m[1], body: [] };
+      this.currentBody().push(node); this.pushBlock(node, "FUNCTION", node.body); return 1;
+    }
+    if (cmd === "END_FUNCTION") { this.popBlock("FUNCTION", lineNo, col); return 1; }
+    if (cmd === "RETURN") { this.currentBody().push({ kind: "Return", line: lineNo, col, expr: rest.trim() ? this.parseExpr(rest, lineNo) : null }); return 1; }
+    if (cmd === "REPEAT") {
+      const body = this.currentBody(), target = body.length - 1;
+      if (target < 0 || !REPEATABLE.has(body[target].kind))
+        throw this.err("REPEAT requiere una instrucción de inyección previa (STRING, STRINGLN, combo, DELAY o RANDOM_*)", lineNo, col, "DUCKY-S006");
+      body.push({ kind: "Repeat", line: lineNo, col, count: this.parseExpr(rest, lineNo), targetIndex: target });
+      return 1;
+    }
+    if (RANDOM_CMD[cmd]) { this.currentBody().push({ kind: "RandomChar", line: lineNo, col, charKind: RANDOM_CMD[cmd] }); return 1; }
+    if (cmd === "HOLD" || cmd === "RELEASE") {
+      const k = rest.trim().toUpperCase();
+      this.checkKey(k, lineNo, col);
+      this.currentBody().push({ kind: cmd === "HOLD" ? "Hold" : "Release", line: lineNo, col, key: k });
+      return 1;
+    }
+    if (LOCK_KEYS.has(cmd)) { this.currentBody().push({ kind: "LockKey", line: lineNo, col, key: cmd }); return 1; }
+    if (cmd === "INJECT_MOD") {
+      const mods = this.parseMods(rest, lineNo, col);
+      this.currentBody().push({ kind: "Combo", line: lineNo, col, mods, key: "" }); return 1;
+    }
+    if (cmd === "STOP_PAYLOAD") { this.currentBody().push({ kind: "Stop", line: lineNo, col }); return 1; }
+    if (cmd === "RESTART_PAYLOAD") { this.currentBody().push({ kind: "Restart", line: lineNo, col }); return 1; }
+    if (cmd === "RESET") { this.currentBody().push({ kind: "Reset", line: lineNo, col }); return 1; }
+    if (WAIT_CMD[cmd]) { this.currentBody().push({ kind: "WaitFor", line: lineNo, col, waitKind: WAIT_CMD[cmd] }); return 1; }
+    if (cmd === "BUTTON_DEF") {
+      this.currentBody().push({ kind: "DeviceOp", line: lineNo, col, command: "BUTTON_DEF", args: rest });
+      let depth = 1, j = i + 1;
+      while (j < lines.length && depth > 0) {
+        const w = lines[j][1].split(/\s+/)[0].toUpperCase();
+        if (w === "BUTTON_DEF") depth++;
+        else if (w === "END_BUTTON") depth--;
+        j++;
+      }
+      if (depth > 0) throw this.err("BUTTON_DEF sin END_BUTTON", lineNo, col, "DUCKY-S010");
+      return j - i;
+    }
+    if (DEVICE_CMD.has(cmd)) { this.currentBody().push({ kind: "DeviceOp", line: lineNo, col, command: cmd, args: rest }); return 1; }
+    if (cmd === "END_STRING" || cmd === "END_STRINGLN" || cmd === "END_BUTTON")
+      throw this.err(`${cmd} sin bloque abierto correspondiente`, lineNo, col, "DUCKY-S008");
+    if (/^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*$/.test(text)) {
+      const name = text.split("(")[0].trim();
+      if (!this.fns.has(name)) throw this.err(`llamada a función no definida: ${name}()`, lineNo, col, "DUCKY-S007");
+      this.currentBody().push({ kind: "Call", line: lineNo, col, name }); return 1;
+    }
+    try {
+      const node = this.parseCombo(text, lineNo, col);
+      this.currentBody().push(node); return 1;
+    } catch (e) {
+      if (e.code === "DUCKY-S003") {
+        const first = text.split(/\s+/)[0].toUpperCase();
+        if (!(first in MODIFIERS) && !(first in KEYS))
+          throw this.err(`comando no reconocido: '${first}'.${this.suggest(first)}`, lineNo, col, "DUCKY-S002");
+      }
+      throw e;
+    }
+  }
+  parseString(cmd, rest, lineNo, lines, i) {
+    if (rest.trim() === "") {
+      const end = cmd === "STRING" ? "END_STRING" : "END_STRINGLN";
+      const body = []; let j = i + 1;
+      while (j < lines.length) {
+        if (lines[j][1].trim() === end) break;
+        body.push(lines[j][1]); j++;
+      }
+      if (j >= lines.length) throw this.err(`${cmd} sin ${end}`, lineNo, 1, "DUCKY-S010");
+      const text = cmd === "STRING"
+        ? body.map(l => l.trim()).filter(Boolean).join(" ")
+        : body.map(l => l.startsWith("\t") ? l.slice(1) : l).join("\n");
+      this.currentBody().push({ kind: "Text", line: lineNo, col: 1, mode: cmd, text });
+      return j - i + 1;
+    }
+    this.currentBody().push({ kind: "Text", line: lineNo, col: 1, mode: cmd, text: rest });
+    return 1;
+  }
+  parseAssign(text, lineNo, col) {
+    const toks = tokenizeLine(text, lineNo);
+    let idx = 0, declare = false;
+    if (toks[0].type === "WORD" && toks[0].value.toUpperCase() === "VAR") { declare = true; idx = 1; }
+    if (!toks[idx] || toks[idx].type !== "VAR") throw this.err("se esperaba variable $NOMBRE", lineNo, col);
+    const name = toks[idx].value; idx++;
+    if (!toks[idx] || toks[idx].value !== "=") throw this.err("se esperaba '=' en la asignación", lineNo, col);
+    idx++;
+    const expr = this.parseExprTokens(toks, idx, lineNo).expr;
+    this.currentBody().push({ kind: "Assign", line: lineNo, col, name, expr, declare });
+    return 1;
+  }
+  parseExpr(text, lineNo) {
+    return this.parseExprTokens(tokenizeLine(text, lineNo), 0, lineNo).expr;
+  }
+  parseCond(kw, rest, lineNo, col) {
+    let t = rest.trim();
+    if (t.endsWith("THEN")) t = t.slice(0, -4).trim();
+    if (!(t.startsWith("(") && t.endsWith(")")))
+      throw this.err(`sintaxis ${kw} ( condición )`, lineNo, col, "DUCKY-S004");
+    return this.parseExprTokens(tokenizeLine(t.slice(1, -1), lineNo), 0, lineNo).expr;
+  }
+  parseIf(text, cmd, lineNo, col) {
+    if (cmd === "IF") {
+      const cond = this.parseCond("IF", text.slice(2).trim(), lineNo, col);
+      const node = { kind: "If", line: lineNo, col, branches: [{ cond, body: [] }], elseBody: [] };
+      this.currentBody().push(node);
+      this.pushBlock(node, "IF", node.branches[0].body);
+      return 1;
+    }
+    const top = this.stack[this.stack.length - 1];
+    if (!top || top.kind !== "IF") throw this.err(`${cmd} fuera de un bloque IF`, lineNo, col, "DUCKY-S005");
+    const node = top.node;
+    if (cmd === "END_IF") { this.popBlock("IF", lineNo, col); return 1; }
+    if (cmd === "ELSE") {
+      if (top.inElse) throw this.err("ELSE duplicado", lineNo, col, "DUCKY-S005");
+      top.inElse = true; top.body = node.elseBody; return 1;
+    }
+    if (top.inElse) throw this.err("ELSE IF después de ELSE", lineNo, col, "DUCKY-S005");
+    const cond = this.parseCond("ELSE IF", text.slice(7).trim(), lineNo, col);
+    const branch = { cond, body: [] };
+    node.branches.push(branch); top.body = branch.body; return 1;
+  }
+  checkKey(k, lineNo, col) {
+    if (!(k in MODIFIERS) && !(k in KEYS))
+      throw this.err(`tecla o modificador desconocido: '${k}'.${this.suggest(k)}`, lineNo, col, "DUCKY-S003");
+  }
+  parseMods(rest, lineNo, col) {
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (!words.length) throw this.err("INJECT_MOD exige al menos un modificador", lineNo, col, "DUCKY-S004");
+    const mods = [];
+    for (const w of words) {
+      if (!(w.toUpperCase() in MODIFIERS))
+        throw this.err(`modificador desconocido: '${w}'.${this.suggest(w)}`, lineNo, col, "DUCKY-S003");
+      const n = MODIFIERS[w.toUpperCase()];
+      if (!mods.includes(n)) mods.push(n);
+    }
+    return mods;
+  }
+  parseCombo(text, lineNo, col) {
+    const toks = tokenizeLine(text, lineNo);
+    const words = toks.filter(t => t.type === "WORD").map(t => t.value);
+    if (!words.length) throw this.err("instrucción vacía", lineNo, col, "DUCKY-S002");
+    const mods = []; let key = "";
+    for (const w of words) {
+      const up = w.toUpperCase();
+      if (up in MODIFIERS && key === "") { const n = MODIFIERS[up]; if (!mods.includes(n)) mods.push(n); }
+      else if (up in KEYS) key = KEYS[up];
+      else throw this.err(`tecla desconocida en combo: '${w}'.${this.suggest(w)}`, lineNo, col, "DUCKY-S003");
+    }
+    return { kind: "Combo", line: lineNo, col, mods, key };
+  }
+  /* expresiones con precedencia (niveles, de menor a mayor) */
+  BIN_LEVELS = [["||"], ["&&"], ["==", "!=", "<", ">", "<=", ">="], ["&", "|"],
+                ["<<", ">>"], ["+", "-"], ["*", "/", "%"]];
+  parseExprTokens(toks, idx, lineNo) { return this.parseBin(toks, idx, 0, lineNo); }
+  parseBin(toks, idx, level, lineNo) {
+    if (level >= this.BIN_LEVELS.length) return this.pow(toks, idx, lineNo);
+    const ops = this.BIN_LEVELS[level];
+    let r = this.parseBin(toks, idx, level + 1, lineNo);
+    let left = r.expr, i = r.idx;
+    while (i < toks.length && toks[i].type === "OP" && ops.includes(toks[i].value)) {
+      const op = toks[i].value, col = toks[i].col;
+      const r2 = this.parseBin(toks, i + 1, level + 1, lineNo);
+      left = new BinExpr(lineNo, col, op, left, r2.expr);
+      i = r2.idx;
+    }
+    return { expr: left, idx: i };
+  }
+  pow(toks, idx, lineNo) {
+    let left, i = idx;
+    ({ expr: left, idx: i } = this.unary(toks, i, lineNo));
+    if (i < toks.length && toks[i].type === "OP" && toks[i].value === "^") {
+      const col = toks[i].col, r = this.pow(toks, i + 1, lineNo);
+      left = new BinExpr(lineNo, col, "^", left, r.expr); i = r.idx;
+    }
+    return { expr: left, idx: i };
+  }
+  unary(toks, idx, lineNo) {
+    if (idx < toks.length && toks[idx].type === "OP" && toks[idx].value === "-") {
+      const col = toks[idx].col, r = this.unary(toks, idx + 1, lineNo);
+      return { expr: new UnExpr(lineNo, col, "-", r.expr), idx: r.idx };
+    }
+    return this.primary(toks, idx, lineNo);
+  }
+  primary(toks, idx, lineNo) {
+    if (idx >= toks.length || toks[idx].type === "EOL")
+      throw this.err("expresión incompleta", lineNo, 1, "DUCKY-S003");
+    const tok = toks[idx];
+    if (tok.type === "NUM") return { expr: new NumExpr(lineNo, tok.col, parseInt(tok.value, 10)), idx: idx + 1 };
+    if (tok.type === "VAR") return { expr: new VarExpr(lineNo, tok.col, tok.value), idx: idx + 1 };
+    if (tok.type === "WORD" && (tok.value.toUpperCase() === "TRUE" || tok.value.toUpperCase() === "FALSE"))
+      return { expr: new BoolExpr(lineNo, tok.col, tok.value.toUpperCase() === "TRUE"), idx: idx + 1 };
+    if (tok.type === "WORD" && OS_RESERVED.has(tok.value.toUpperCase()))
+      return { expr: new OSNameExpr(lineNo, tok.col, tok.value.toUpperCase()), idx: idx + 1 };
+    if (tok.type === "OP" && tok.value === "(") {
+      const r = this.parseExprTokens(toks, idx + 1, lineNo);
+      if (!toks[r.idx] || toks[r.idx].value !== ")") throw this.err("falta ')'", lineNo, tok.col, "DUCKY-S003");
+      return { expr: r.expr, idx: r.idx + 1 };
+    }
+    throw this.err(`elemento inesperado en expresión: '${tok.value}'`, lineNo, tok.col, "DUCKY-S003");
+  }
+}
+function similar(a, b) {
+  if (!a.length || !b.length) return 0;
+  const la = a.toLowerCase(), lb = b.toLowerCase();
+  if (la === lb) return 1;
+  let hits = 0;
+  for (let i = 0; i < Math.min(la.length, lb.length); i++) if (la[i] === lb[i]) hits++;
+  return (2 * hits) / (la.length + lb.length);
+}
+
+/* --------------------------------------------------------- teclado JS */
+function mapChar(ch, layout) {
+  const table = DATA.layouts[layout];
+  if (!table) throw new Error("distribución desconocida: " + layout);
+  if (table[ch]) return { char: ch, layout, strokes: table[ch] };
+  const deadMap = DATA.dead[layout] || {};
+  if (deadMap[ch]) {
+    const space = table[" "];
+    if (space) return { char: ch, layout, strokes: [deadMap[ch], space[0]] };
+  }
+  for (const [dead, compose] of Object.entries(DATA.dead_composition)) {
+    let base = null;
+    for (const [b, v] of Object.entries(compose)) if (v === ch) { base = b; break; }
+    if (base !== null && deadMap[dead] && table[base])
+      return { char: ch, layout, strokes: [deadMap[dead], table[base][0]] };
+  }
+  return null;
+}
+
+/* ------------------------------------------------------- intérprete JS */
+class NullInjector {
+  keystroke() {} combo() {} hold() {} release() {} reset() {}
+  screen() { return null; }
+}
+class DebugCtl {
+  constructor(sink) {
+    this.sink = sink; this.breakpoints = new Set(); this.stopRequested = false;
+    this.pauseRequested = false; this.state = "RUN"; this.stepMode = null;
+    this.resume = null; this.baseDepth = 0;
+  }
+  setBreakpoints(lines) { this.breakpoints = new Set(lines.map(Number)); }
+  addBp(l) { this.breakpoints.add(Number(l)); this.sink({ t: "bp_list", lines: [...this.breakpoints] }); }
+  removeBp(l) { this.breakpoints.delete(Number(l)); this.sink({ t: "bp_list", lines: [...this.breakpoints] }); }
+  pause() { this.pauseRequested = true; }
+  stop() { this.stopRequested = true; this.state = "STOPPED";
+    if (this.resume) { const r = this.resume; this.resume = null; r(); } }
+  resumeRun() { this.stepMode = null; this.state = "RUN"; this.pauseRequested = false;
+    if (this.resume) { const r = this.resume; this.resume = null; r(); } }
+  step(mode) {
+    if (this.state !== "PAUSED") return;
+    this.stepMode = mode || "into"; this.state = "RUN";
+    if (this.resume) { const r = this.resume; this.resume = null; r(); }
+  }
+  snapshot() { return { state: this.state, breakpoints: [...this.breakpoints] }; }
+  async before(line, depth) {
+    if (this.stopRequested) throw { code: "DUCKY-R010", line, message: "payload detenido por el usuario", stopped: true };
+    let shouldStop = false, reason = "";
+    if (this.breakpoints.has(line)) { shouldStop = true; reason = "breakpoint"; }
+    else if (this.pauseRequested) { shouldStop = true; reason = "pausa solicitada"; }
+    else if (this.stepMode) {
+      if (this.stepMode === "into") { shouldStop = true; reason = "step-into"; }
+      else if (this.stepMode === "over" && depth <= this.baseDepth) { shouldStop = true; reason = "step-over"; }
+      else if (this.stepMode === "out" && depth < this.baseDepth) { shouldStop = true; reason = "step-out"; }
+    }
+    if (!shouldStop) return;
+    this.state = "PAUSED"; this.pauseRequested = false; this.stepMode = null; this.baseDepth = depth;
+    this.sink({ t: reason === "breakpoint" ? "bp_hit" : "paused", reason, line, state: "PAUSED" });
+    await new Promise(resolve => { this.resume = resolve; });
+    if (this.stopRequested) throw { code: "DUCKY-R010", line, message: "payload detenido por el usuario", stopped: true };
+    this.state = "RUN";
+  }
+}
+class InterpreterJS {
+  constructor(program, opts) {
+    opts = opts || {};
+    this.program = program;
+    this.layout = opts.layout || "en-us";
+    this.injector = opts.injector || new NullInjector();
+    this.sink = opts.sink || (() => {});
+    this.dbg = opts.dbg || new DebugCtl(this.sink);
+    this.delayScale = opts.delayScale != null ? opts.delayScale : 1;
+    this.maxLoop = opts.maxLoop || 100000;
+    this.maxRecursion = opts.maxRecursion || 100;
+    this.maxRestarts = opts.maxRestarts || 5;
+    this.osName = (opts.osName || "WINDOWS").toUpperCase();
+    this.vars = {};
+    this.internal = { "$_RANDOM_MIN": 0, "$_RANDOM_MAX": 9,
+      "$_JITTER_ENABLED": false, "$_JITTER_MAX": 20, "$_OS": this.osName };
+    this.locks = { CAPSLOCK: false, NUMLOCK: false, SCROLLOCK: false };
+    this.functions = {};
+    this.depth = 0; this.restarts = 0;
+    this.timeline = [];
+  }
+  emit(e) { this.sink(e); }
+  warn(msg, line, code) { this.emit({ t: "log", level: "warn", msg, line, code: code || "DUCKY-W001" }); }
+  varsSnapshot() { return Object.assign({}, this.vars, this.internal); }
+  async run() {
+    for (const s of this.program) if (s.kind === "FunctionDef") this.functions[s.name] = s;
+    this.emit({ t: "execution_started", layout: this.layout, os: this.osName });
+    while (true) {
+      try {
+        await this.runBlock(this.program, 0);
+        return { result: "completed", timeline: this.timeline };
+      } catch (e) {
+        if (e && e.restart) {
+          this.restarts++;
+          if (this.restarts > this.maxRestarts) throw { code: "DUCKY-R005", message: "RESTART_PAYLOAD excedido", line: e.line };
+          this.emit({ t: "log", level: "info", msg: "RESTART_PAYLOAD: reiniciando payload" });
+          this.vars = {}; continue;
+        }
+        if (e && (e.stopped || e.stop)) return { result: "stopped", timeline: this.timeline };
+        throw e;
+      }
+    }
+  }
+  async runBlock(stmts, depth) {
+    for (const s of stmts) await this.execute(s, depth);
+  }
+  async execute(stmt, depth) {
+    await this.dbg.before(stmt.line, depth);
+    const t0 = performance.now();
+    this.emit({ t: "statement_start", line: stmt.line, stmt: stmt.kind, depth });
+    await this.dispatch(stmt, depth);
+    const ms = (performance.now() - t0).toFixed(3);
+    this.emit({ t: "statement_end", line: stmt.line, elapsed_ms: Number(ms) });
+    this.timeline.push({ line: stmt.line, stmt: stmt.kind, elapsed_ms: Number(ms) });
+  }
+  async dispatch(s, depth) {
+    switch (s.kind) {
+      case "Delay": await this.sleep(await this.evalE(s.ms), s.line); break;
+      case "Text": await this.typeText(s); break;
+      case "Combo": this.doCombo(s); break;
+      case "Hold": this.checkKey(s.key, s); this.injector.hold(s.key, s.line);
+        this.emit({ t: "hold", key: s.key, line: s.line }); break;
+      case "Release": this.checkKey(s.key, s); this.injector.release(s.key, s.line);
+        this.emit({ t: "release", key: s.key, line: s.line }); break;
+      case "LockKey": this.locks[s.key] = !this.locks[s.key];
+        this.injector.keystroke(DATA.keys[s.key], s.line);
+        this.emit({ t: "lockkey", key: s.key, state: this.locks[s.key], line: s.line }); break;
+      case "Assign": { const v = await this.evalE(s.expr); this.setVar(s.name, v, s.line);
+        this.emit({ t: "assign", var: s.name, value: v, line: s.line }); break; }
+      case "If": {
+        for (const b of s.branches) if (this.truthy(await this.evalE(b.cond))) { await this.runBlock(b.body, depth); return; }
+        if (s.elseBody && s.elseBody.length) await this.runBlock(s.elseBody, depth); break; }
+      case "While": {
+        let it = 0;
+        while (this.truthy(await this.evalE(s.cond))) {
+          it++;
+          if (it > this.maxLoop) throw { code: "DUCKY-R006", line: s.line, message: `WHILE superó ${this.maxLoop} iteraciones (guardia de laboratorio)` };
+          await this.runBlock(s.body, depth);
+        } break; }
+      case "FunctionDef": break;
+      case "Call": await this.callFn(s.name, depth, s.line); break;
+      case "Return": throw { returnSignal: true, value: s.expr ? await this.evalE(s.expr) : true };
+      case "Repeat": {
+        const n = await this.evalE(s.count);
+        if (n < 0 || n > 65535) throw { code: "DUCKY-R003", line: s.line, message: "REPEAT: cuenta fuera de 0–65535" };
+        const body = this.findBody(this.program, s);
+        const target = body && body[s.targetIndex];
+        if (!target) throw { code: "DUCKY-R004", line: s.line, message: "REPEAT: objetivo no encontrado" };
+        for (let i = 0; i < n; i++) await this.dispatch(target, depth); break; }
+      case "RandomChar": this.randomChar(s); break;
+      case "DeviceOp": {
+        const msg = s.command === "BUTTON_DEF"
+          ? "BUTTON_DEF: bloque específico de dispositivo (botón físico); el cuerpo no se ejecuta en entorno virtual"
+          : `${s.command}: comando específico del dispositivo Hak5 — sin efecto en entorno virtual (no se simula su resultado)`;
+        this.warn(msg, s.line, "DUCKY-W004");
+        this.emit({ t: "device_op_ignored", command: s.command, args: s.args, line: s.line }); break; }
+      case "WaitFor": this.waitFor(s); break;
+      case "Stop": throw { code: "DUCKY-R011", line: s.line, message: "STOP_PAYLOAD", stop: true };
+      case "Restart": throw { code: "DUCKY-R004", line: s.line, message: "RESTART_PAYLOAD", restart: true };
+      case "Reset": this.injector.reset(); this.emit({ t: "reset", line: s.line }); break;
+      default: throw { code: "DUCKY-R002", line: s.line, message: "sentencia no soportada: " + s.kind };
+    }
+  }
+  checkKey(k, s) {
+    if (!(k in DATA.keys) && !(k in DATA.modifiers))
+      throw { code: "DUCKY-R009", line: s.line, message: "tecla desconocida: " + k };
+  }
+  doCombo(s) {
+    for (const m of s.mods) if (!(m in DATA.modifiers))
+      throw { code: "DUCKY-R009", line: s.line, message: "modificador desconocido: " + m };
+    if (s.key && !(s.key in DATA.keys))
+      throw { code: "DUCKY-R009", line: s.line, message: "tecla desconocida: " + s.key };
+    this.injector.combo(s.mods, s.key, s.line);
+    this.emit({ t: "combo", mods: s.mods, key: s.key, line: s.line });
+  }
+  async typeText(s) {
+    if (s.mode === "STRINGLN" && s.text.includes("\n")) {
+      const lines = s.text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        await this.typeString(lines[i], s.line);
+        await this.pressEnter(s.line);
+      }
+      return;
+    }
+    await this.typeString(s.text, s.line);
+    if (s.mode === "STRINGLN") await this.pressEnter(s.line);
+  }
+  async pressEnter(line) {
+    this.injector.keystroke(DATA.keys.ENTER, line);
+    this.emit({ t: "keystroke", char: "\n", key: "ENTER", strokes: [DATA.keys.ENTER], line });
+  }
+  async typeString(text, line) {
+    for (const ch of text) {
+      const mapped = mapChar(ch, this.layout);
+      if (!mapped) {
+        this.warn(`carácter '${ch}' no existe en la distribución '${this.layout}': no se inyecta`, line, "DUCKY-W002");
+        this.emit({ t: "unmapped_char", char: ch, layout: this.layout, line });
+        continue;
+      }
+      this.jitter(line);
+      for (const st of mapped.strokes) this.injector.keystroke(st, line);
+      this.emit({ t: "keystroke", char: ch, layout: this.layout, strokes: mapped.strokes, line });
+    }
+  }
+  jitter(line) {
+    if (this.internal["$_JITTER_ENABLED"] === true) {
+      const jmax = Number(this.internal["$_JITTER_MAX"]) || 20;
+      if (jmax > 0) this.sleepSync(Math.floor(Math.random() * (jmax + 1)) * this.delayScale);
+    }
+  }
+  sleepSync(ms) { const end = performance.now() + ms; while (performance.now() < end) {} }
+  randomChar(s) {
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    let ch;
+    switch (s.charKind) {
+      case "lower": ch = pick("abcdefghijklmnopqrstuvwxyz"); break;
+      case "upper": ch = pick("ABCDEFGHIJKLMNOPQRSTUVWXYZ"); break;
+      case "letter": ch = pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"); break;
+      case "number": ch = pick("0123456789"); break;
+      case "special": ch = pick("!@#$%^&*()-_=+[]{};:,.<>?/\\|~`\"'".split("")); break;
+      default: ch = pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+    }
+    const mapped = mapChar(ch, this.layout);
+    if (!mapped) {
+      this.warn(`RANDOM produjo '${ch}', no existe en '${this.layout}': no se inyecta`, s.line, "DUCKY-W002");
+      this.emit({ t: "unmapped_char", char: ch, layout: this.layout, line: s.line });
+      return;
+    }
+    this.jitter(s.line);
+    for (const st of mapped.strokes) this.injector.keystroke(st, s.line);
+    this.emit({ t: "keystroke", char: ch, random: true, layout: this.layout, strokes: mapped.strokes, line: s.line });
+  }
+  async sleep(ms, line, silent) {
+    if (ms < 20) this.warn(`DELAY de ${ms} ms: el mínimo oficial es 20 ms`, line, "DUCKY-W003");
+    const total = ms * this.delayScale;
+    if (!silent) this.emit({ t: "delay", ms, scaled_ms: total, line });
+    const end = performance.now() + total;
+    while (true) {
+      if (this.dbg.state === "STOPPED") throw { code: "DUCKY-R010", line, message: "payload detenido", stop: true };
+      const remaining = end - performance.now();
+      if (remaining <= 0) return;
+      if (remaining > 30) await new Promise(r => setTimeout(r, 25));
+      else await new Promise(r => setTimeout(r, remaining));
+    }
+  }
+  waitFor(s) {
+    const kind = s.waitKind;
+    if (kind === "button") {
+      this.warn("WAIT_FOR_BUTTON_PRESS: no hay botón físico en el entorno virtual; continúa inmediatamente", s.line, "DUCKY-W004");
+      this.emit({ t: "wait_for", kind, resolved: false, line: s.line }); return;
+    }
+    const base = kind.split("_")[0], cond = kind.split("_").slice(1).join("_");
+    const key = base === "caps" ? "CAPSLOCK" : base === "num" ? "NUMLOCK" : "SCROLLOCK";
+    const cur = this.locks[key];
+    const ok = (cond === "on" && cur) || (cond === "off" && !cur) || cond === "change";
+    if (!ok)
+      this.warn(`WAIT_FOR_${base.toUpperCase()}_${cond.toUpperCase()}: no hay observación de LEDs del host real en entorno virtual; continúa inmediatamente`, s.line, "DUCKY-W004");
+    this.emit({ t: "wait_for", kind, resolved: ok, line: s.line });
+  }
+  findBody(stmts, target) {
+    for (const s of stmts) {
+      if (s === target) return stmts;
+      if (s.kind === "If") {
+        for (const b of s.branches) { const r = this.findBody(b.body, target); if (r) return r; }
+        const r2 = this.findBody(s.elseBody, target); if (r2) return r2;
+      }
+      if (s.kind === "While") { const r = this.findBody(s.body, target); if (r) return r; }
+      if (s.kind === "FunctionDef") { const r = this.findBody(s.body, target); if (r) return r; }
+    }
+    return null;
+  }
+  async callFn(name, depth, line) {
+    const fn = this.functions[name];
+    if (!fn) throw { code: "DUCKY-R007", line, message: `función no definida: ${name}()` };
+    this.depth++;
+    if (this.depth > this.maxRecursion) { this.depth = 0;
+      throw { code: "DUCKY-R008", line, message: `recursión excesiva (> ${this.maxRecursion}) en ${name}()` }; }
+    try {
+      await this.runBlock(fn.body, depth + 1);
+    } catch (e) {
+      if (e && e.returnSignal) return e.value;
+      throw e;
+    } finally { this.depth--; }
+  }
+  truthy(v) { return typeof v === "boolean" ? v : v !== 0; }
+  wrap16(v) { return ((v % 65536) + 65536) % 65536; }
+  getVar(name, line) {
+    if (name === "$_RANDOM_INT") {
+      const lo = Number(this.internal["$_RANDOM_MIN"]), hi = Number(this.internal["$_RANDOM_MAX"]);
+      if (lo > hi) throw { code: "DUCKY-R012", line, message: `$_RANDOM_MIN (${lo}) > $_RANDOM_MAX (${hi})` };
+      return lo + Math.floor(Math.random() * (hi - lo + 1));
+    }
+    if (name in this.internal) return this.internal[name];
+    if (name in this.vars) return this.vars[name];
+    throw { code: "DUCKY-R001", line, message: `variable no declarada: ${name} (declárala con VAR ${name} = …)` };
+  }
+  setVar(name, value, line) {
+    if (name === "$_RANDOM_INT" ||
+        (name in this.internal && !["$_RANDOM_MIN", "$_RANDOM_MAX", "$_JITTER_ENABLED", "$_JITTER_MAX", "$_OS"].includes(name) && name.startsWith("$_")))
+      throw { code: "DUCKY-R013", line, message: `${name} es una variable interna de solo lectura` };
+    if (name in this.internal) { this.internal[name] = value; return; }
+    this.vars[name] = value;
+  }
+  async evalE(e) {
+    if (e instanceof NumExpr) return this.wrap16(e.value);
+    if (e instanceof BoolExpr) return e.value;
+    if (e instanceof OSNameExpr) return e.value;
+    if (e instanceof VarExpr) return this.getVar(e.name, e.line);
+    if (e instanceof UnExpr) return this.wrap16(-(await this.evalE(e.operand)));
+    if (e instanceof BinExpr) return this.binop(e);
+    throw { code: "DUCKY-R014", line: e.line, message: "expresión no soportada" };
+  }
+  async binop(e) {
+    const op = e.op;
+    if (op === "&&") return this.truthy(await this.evalE(e.left)) && this.truthy(await this.evalE(e.right));
+    if (op === "||") return this.truthy(await this.evalE(e.left)) || this.truthy(await this.evalE(e.right));
+    const left = await this.evalE(e.left), right = await this.evalE(e.right);
+    if (typeof left === "string" || typeof right === "string") {
+      if (op === "==") return left === right;
+      if (op === "!=") return left !== right;
+      throw { code: "DUCKY-R018", line: e.line, col: e.col, message: "las cadenas (nombres de SO) solo admiten == y !=" };
+    }
+    const li = typeof left === "boolean" ? (left ? 1 : 0) : left;
+    const ri = typeof right === "boolean" ? (right ? 1 : 0) : right;
+    switch (op) {
+      case "==": return li === ri;
+      case "!=": return li !== ri;
+      case "<": return li < ri;
+      case ">": return li > ri;
+      case "<=": return li <= ri;
+      case ">=": return li >= ri;
+      case "+": return this.wrap16(li + ri);
+      case "-": return this.wrap16(li - ri);
+      case "*": return this.wrap16(li * ri);
+      case "/": if (ri === 0) throw { code: "DUCKY-R015", line: e.line, col: e.col, message: "división por cero" }; return this.wrap16(Math.floor(li / ri));
+      case "%": if (ri === 0) throw { code: "DUCKY-R016", line: e.line, col: e.col, message: "módulo por cero" }; return this.wrap16(li % ri);
+      case "^": return this.wrap16(Math.pow(li, ri));
+      case "&": return this.wrap16(li & ri);
+      case "|": return this.wrap16(li | ri);
+      case "<<": return this.wrap16(li << ri);
+      case ">>": return this.wrap16(li >> ri);
+    }
+    throw { code: "DUCKY-R017", line: e.line, col: e.col, message: "operador no soportado: " + op };
+  }
+}
+/* validación estática (espejo del validador Python) */
+function validateSourceJS(source) {
+  const issues = [];
+  const add = (level, code, message, line, col) => issues.push({ level, code, message, line: line || null, col: col || null });
+  let stmts;
+  try { stmts = new Parser(source).parse(); }
+  catch (e) { add("error", e.code, e.message, e.line, e.col); return issues; }
+  const assigned = new Set();
+  const walkExpr = (e, line) => {
+    if (!e) return;
+    if (e instanceof VarExpr) {
+      const n = e.name;
+      if (["$_RANDOM_MIN","$_RANDOM_MAX","$_JITTER_ENABLED","$_JITTER_MAX"].includes(n)) return;
+      if (n.startsWith("$_") && n !== "$_RANDOM_INT" && n !== "$_OS")
+        add("warning", "DUCKY-W005", `${n} es una variable interna del dispositivo no disponible en entorno virtual (su lectura dará error de ejecución)`, line, e.col);
+      else if (!assigned.has(n) && n !== "$_RANDOM_INT" && n !== "$_OS")
+        add("warning", "DUCKY-W006", `la variable ${n} se lee pero nunca se asigna en el payload`, line, e.col);
+    } else if (e instanceof BinExpr) { walkExpr(e.left, line); walkExpr(e.right, line); }
+    else if (e instanceof UnExpr) walkExpr(e.operand, line);
+  };
+  const walk = list => {
+    for (const s of list || []) {
+      if (s.kind === "Delay") { walkExpr(s.ms, s.line);
+        if (s.ms instanceof NumExpr && s.ms.value < 20)
+          add("warning", "DUCKY-W003", `DELAY de ${s.ms.value} ms: el mínimo oficial es 20 ms; algunos hosts pueden procesarlo de forma impredecible`, s.line, s.col); }
+      else if (s.kind === "Assign") { assigned.add(s.name); walkExpr(s.expr, s.line); }
+      else if (s.kind === "If") { for (const b of s.branches) { walkExpr(b.cond, s.line); walk(b.body); } walk(s.elseBody); }
+      else if (s.kind === "While") { walkExpr(s.cond, s.line); walk(s.body); }
+      else if (s.kind === "FunctionDef") walk(s.body);
+      else if (s.kind === "Return") walkExpr(s.expr, s.line);
+      else if (s.kind === "Repeat") walkExpr(s.count, s.line);
+      else if (s.kind === "DeviceOp")
+        add("warning", "DUCKY-W004", `${s.command}: comando específico de dispositivo Hak5 — aceptado pero sin efecto en entorno virtual`, s.line, s.col);
+    }
+  };
+  walk(stmts);
+  issues.sort((a, b) => (a.line || 0) - (b.line || 0) || (a.col || 0) - (b.col || 0));
+  return issues;
+}
+/* ==================================================================
+   Escritorio simulado (nivel de inyección A). Espejo en JS del proveedor
+   SimulatedDesktopProvider del backend: mismas reglas de composición
+   (shift sostenido, AltGr, teclas muertas, Bloq Mayús, combos).
+   ================================================================== */
+function buildReverseMap(layout) {
+  const rmap = {};
+  for (const [ch, strokes] of Object.entries(DATA.layouts[layout])) {
+    const s = strokes[0];
+    rmap[s[2] + "|" + [...s[1]].sort().join(",")] = ch;
+  }
+  for (const [dead, s] of Object.entries(DATA.dead[layout] || {}))
+    rmap[s[2] + "|" + [...s[1]].sort().join(",")] = "DEAD:" + dead;
+  return rmap;
+}
+class SimDesktop {
+  constructor(osName, layout) {
+    this.osName = osName; this.layout = layout;
+    this.locks = { CAPSLOCK: false, NUMLOCK: false, SCROLLOCK: false };
+    this.held = new Set(); this.pendingDead = null;
+    this.reset();
+  }
+  setLayout(layout) { this.layout = layout; this.rmap = null; this.reset(); }
+  reset() {
+    const isWin = this.osName === "WINDOWS";
+    this.windows = [
+      { app: "notepad", title: isWin ? "Bloc de notas" : "Editor de texto", text: "", saved: true },
+      { app: "terminal", title: isWin ? "Símbolo del sistema" : "Terminal", lines: [""], note: null },
+    ];
+    this.focus = "notepad"; this.runText = ""; this.pendingDead = null;
+    this.log = [`[${this.osName.toLowerCase()}-sim] escritorio simulado iniciado (distribución ${this.layout})`];
+  }
+  state() {
+    return { machine: this.osName.toLowerCase() + "-sim", os: this.osName,
+      layout: this.layout, windows: JSON.parse(JSON.stringify(this.windows)),
+      focus: this.focus, locks: { ...this.locks }, held: [...this.held],
+      log: this.log.slice(-30), simulated: true };
+  }
+  win(app) { return this.windows.find(w => w.app === app) || null; }
+  logEvt(msg, level) { this.log.push(msg); if (window.__deskLog) window.__deskLog(level || "info", msg); }
+  stroke(st) {
+    const [hid, mods, name] = st;
+    if ([0xE0,0xE1,0xE2,0xE3,0xE4,0xE5,0xE6,0xE7].includes(hid)) return;
+    const mset = new Set([...(mods || []), ...this.held]);
+    if (name === "ENTER") this.enter();
+    else if (name === "BACKSPACE") this.backspace();
+    else if (name === "CAPSLOCK") { this.locks.CAPSLOCK = !this.locks.CAPSLOCK; this.logEvt(`Bloq Mayús: ${this.locks.CAPSLOCK ? "ACTIVADO" : "desactivado"}`); }
+    else if (name === "NUMLOCK") this.locks.NUMLOCK = !this.locks.NUMLOCK;
+    else if (name === "SCROLLOCK") this.locks.SCROLLOCK = !this.locks.SCROLLOCK;
+    else if (name === "TAB") this.typeChar("\t");
+    else {
+      const ch = this.charFor(name, mset);
+      if (ch !== null && ch !== undefined) this.consume(ch);
+    }
+    if (window.__deskRender) window.__deskRender(this.state());
+  }
+  charFor(key, mset) {
+    const rmap = this.rmap || (this.rmap = buildReverseMap(this.layout));
+    const cands = [[...mset].sort().join(",")];
+    if (this.locks.CAPSLOCK) {
+      const eff = new Set(mset);
+      if (eff.has("SHIFT")) eff.delete("SHIFT"); else eff.add("SHIFT");
+      cands.unshift([...eff].sort().join(","));
+    }
+    if (mset.has("ALTGR")) cands.push("CTRL,ALT", "ALT");
+    let ch = null;
+    for (const c of cands) { ch = rmap[key + "|" + c]; if (ch !== undefined) break; }
+    if (ch === undefined || ch === null) return null;
+    if (ch.startsWith("DEAD:")) { this.pendingDead = ch.slice(5); return null; }
+    return ch;
+  }
+  consume(ch) {
+    if (this.pendingDead) {
+      const dead = this.pendingDead; this.pendingDead = null;
+      const comp = (DATA.dead_composition[dead] || {})[ch];
+      if (comp) { this.typeChar(comp); return; }
+      if (ch === " ") { this.typeChar(dead); return; }
+      this.typeChar(dead);
+    }
+    this.typeChar(ch);
+  }
+  enter() {
+    if (this.focus === "run") this.runCommand();
+    else if (this.focus === "terminal") {
+      const w = this.win("terminal");
+      const cmd = w.lines[w.lines.length - 1];
+      w.lines.push("");
+      w.note = "[SIMULADOR] los comandos no se ejecutan: esto es un escritorio de prueba, no un SO real";
+      this.logEvt(`terminal: comando tecleado (no ejecutado): ${cmd}`, "info");
+    } else if (this.focus === "notepad") this.win("notepad").text += "\n";
+  }
+  backspace() {
+    if (this.focus === "notepad") { const w = this.win("notepad"); w.text = w.text.slice(0, -1); }
+    else if (this.focus === "terminal") { const w = this.win("terminal"); w.lines[w.lines.length - 1] = w.lines[w.lines.length - 1].slice(0, -1); }
+    else if (this.focus === "run") this.runText = this.runText.slice(0, -1);
+  }
+  typeChar(ch) {
+    if (this.focus === "notepad") { const w = this.win("notepad"); w.text += ch; w.saved = false; }
+    else if (this.focus === "terminal") { const w = this.win("terminal"); w.lines[w.lines.length - 1] += ch; }
+    else if (this.focus === "run") this.runText += ch;
+  }
+  combo(mods, key) {
+    const mset = new Set(mods);
+    if (mset.has("GUI") && key === "R") {
+      if (!this.win("run")) this.windows.push({ app: "run", title: "Ejecutar", hint: "Escriba el nombre de un programa" });
+      this.runText = ""; this.focus = "run";
+      this.logEvt("combo GUI+R: se abre el diálogo Ejecutar (simulado)");
+    } else if (mset.size === 1 && mset.has("CTRL") && key === "S" && this.focus === "notepad") {
+      this.win("notepad").saved = true;
+      this.logEvt("Ctrl+S: documento guardado (simulado)");
+    } else if (mset.size === 1 && mset.has("ALT") && key === "F4") {
+      if (this.focus && this.focus !== "desktop") {
+        const closed = this.focus;
+        this.windows = this.windows.filter(w => w.app !== closed);
+        this.focus = this.windows.length ? this.windows[0].app : "desktop";
+        this.logEvt(`Alt+F4: ventana ${closed} cerrada`);
+      }
+    } else if (key === "" && mset.size) {
+      this.logEvt(`pulsación de modificadores solos: ${[...mset].join("+")}`);
+    } else {
+      this.logEvt(`combo ${[...mset].sort().join("+")}${key ? "+" + key : ""} (sin acción asignada en el escritorio simulado)`);
+    }
+    if (window.__deskRender) window.__deskRender(this.state());
+  }
+  runCommand() {
+    const cmd = this.runText.trim().toLowerCase();
+    this.windows = this.windows.filter(w => w.app !== "run");
+    this.focus = "notepad";
+    const known = { notepad: "notepad", terminal: "terminal", cmd: "terminal", editor: "notepad" };
+    if (known[cmd]) {
+      const app = known[cmd];
+      if (!this.win(app)) {
+        const isWin = this.osName === "WINDOWS";
+        const w = { app, title: app === "notepad" ? (isWin ? "Bloc de notas" : "Editor de texto") : (isWin ? "Símbolo del sistema" : "Terminal") };
+        if (app === "notepad") { w.text = ""; w.saved = true; } else { w.lines = [""]; w.note = null; }
+        this.windows.push(w);
+      }
+      this.focus = app;
+      this.logEvt(`Ejecutar: se abre '${cmd}' (simulado)`);
+    } else if (cmd) {
+      this.logEvt(`Ejecutar: '${cmd}' no está disponible en el escritorio simulado (solo notepad/terminal)`, "warn");
+    }
+  }
+  hold(key) { if (["SHIFT", "CTRL", "ALT", "GUI"].includes(key)) this.held.add(key); }
+  release(key) { this.held.delete(key); }
+}
+class DesktopInjector {
+  constructor(desktop) { this.desktop = desktop; }
+  keystroke(st) { this.desktop.stroke(st); }
+  combo(mods, key) { this.desktop.combo(mods, key); }
+  hold(k) { this.desktop.hold(k); }
+  release(k) { this.desktop.release(k); }
+  reset() {}
+  screen() { return this.desktop.state(); }
+}
+/* ==================================================================
+   Documentación educativa integrada (15 secciones + ejercicios).
+   ================================================================== */
+function buildDocsInner() {
+  const code = c => "<pre>" + c.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</pre>";
+  const ej = t => `<div class="ok"><b>Ejercicio:</b> ${t}</div>`;
+  const warn = t => `<div class="warn">${t}</div>`;
+  return [
+    { title: "Qué es BadUSB", html: `
+      <h2>1. ¿Qué es BadUSB?</h2>
+      <p>Un dispositivo USB puede presentarse ante el ordenador como varios tipos de aparato a la vez:
+      memoria, teclado, ratón o adaptador de red. El ataque conocido como <b>BadUSB</b> explota esa
+      confianza: el dispositivo se hace pasar por un teclado humano y escribe pulsaciones que el
+      sistema no puede distinguir de las de una persona. Como el teclado es un dispositivo de
+      entrada de plena confianza, no hay diálogo de seguridad ni permiso que pedir.</p>
+      <p>Un USB Rubber Ducky es un ejemplo famoso de hardware diseñado para esto. DuckyLab existe
+      para <b>estudiar y practicar ese mecanismo sin tocar ningún equipo real</b>: aquí los payloads
+      solo escriben en un escritorio simulado o en máquinas virtuales dedicadas y aisladas.</p>
+      ${warn("Ética: ejecutar payloads en equipos que no te pertenecen o sin autorización es ilegal en la mayoría de jurisdicciones, además de poco ético. Usa DuckyLab como laboratorio educativo.")}
+      ${ej("Abre la plantilla «01 · Hola mundo» y ejecútala en el escritorio simulado. Observa que el payload solo teclea: nunca ejecuta comandos por sí mismo.")}` },
+    { title: "Qué es DuckyScript", html: `
+      <h2>2. ¿Qué es DuckyScript?</h2>
+      <p>DuckyScript es el lenguaje de macros de los dispositivos Hak5. La versión original (1.0,
+      2010) era una secuencia de dos acciones: <b>inyectar teclas</b> y <b>esperar</b>. La versión
+      actual, <b>DuckyScript 3.0</b> (2022), es un lenguaje estructurado: añade variables, condicionales,
+      bucles, funciones y más, manteniendo compatibilidad con los payloads 1.0.</p>
+      <p>DuckyLab implementa un motor propio del lenguaje (lexer, parser, AST, intérprete) siguiendo
+      la referencia pública oficial; la matriz completa de comandos con su estado de implementación
+      está en la pestaña <b>Documentación → Comandos</b> y en <code>docs/04-duckyscript-soporte.md</code>.
+      Lo no confirmado en la documentación oficial no se inventa: se marca como pendiente.</p>
+      ${ej("Carga la plantilla «02 · Atajos y modificadores», ejecútala y mira la pestaña Teclas de la consola inferior: verás cada carácter y la tecla física que lo produjo.")}` },
+    { title: "Cómo funciona la inyección de teclado", html: `
+      <h2>3. ¿Cómo funciona la inyección de teclado?</h2>
+      <p>Un teclado USB no envía «letras»: envía <b>scancodes</b> (códigos de tecla física) y un byte
+      de <b>modificadores</b> (Shift, Ctrl, Alt, Win). El sistema operativo convierte esa pareja
+      física+distribución en caracteres con su tabla de distribución de teclado. De ahí nacen las
+      dos ideas clave de DuckyLab:</p>
+      <p><b>Carácter lógico ≠ tecla física.</b> Escribir «@» en EN-US es Shift+2; en ES-ES es AltGr+2;
+      en ES-419 también AltGr+2. Escribir «ñ» en EN-US es imposible (esa tecla no existe). El motor
+      distingue siempre el carácter que el payload quiere escribir de la tecla física que hay que
+      pulsar según la distribución.</p>
+      <p><b>La distribución del huésped decide.</b> Si el payload mapea con ES-ES pero el sistema
+      destino tiene configurado EN-US, el texto sale corrupto («;» en lugar de «ñ») — es el fallo
+      clásico de BadUSB real, y en el laboratorio puedes reproducirlo y entenderlo.</p>
+      ${code("STRING hola@ ñ    REM: el motor traduce cada carácter según el perfil elegido")}
+      ${ej("Escribe <code>STRING ñ@~</code> y ejecútalo tres veces cambiando el perfil de teclado (EN-US, ES-ES, ES-419). Compara la pestaña Teclas y el texto del bloc de notas.")}` },
+    { title: "Diferencias entre DuckyScript 1.0 y 3.0", html: `
+      <h2>4. DuckyScript 1.0 frente a 3.0</h2>
+      <table class="tbl-timeline"><tr><th>Aspecto</th><th>1.0 (2010)</th><th>3.0 (2022)</th></tr>
+      <tr><td>Instrucciones</td><td>STRING, DELAY, teclas, combos</td><td>todas las de 1.0 + estructura completa</td></tr>
+      <tr><td>Control de flujo</td><td>no (solo REPEAT n)</td><td>IF/ELSE IF/ELSE, WHILE, FUNCTION, RETURN</td></tr>
+      <tr><td>Variables</td><td>no</td><td>VAR $X, enteros 0–65535, operadores</td></tr>
+      <tr><td>Aleatoriedad</td><td>no</td><td>RANDOM_*, $_RANDOM_INT, jitter</td></tr>
+      <tr><td>Bloques de texto</td><td>no</td><td>STRING/STRINGLN … END_STRING(LN)</td></tr>
+      <tr><td>Compatibilidad</td><td>—</td><td>los payloads 1.0 son válidos en 3.0</td></tr></table>
+      <p>DuckyLab acepta ambos: un payload 1.0 (REM, DELAY, STRING, GUI, ENTER, REPEAT) corre sin
+      cambios, y las estructuras 3.0 añaden la lógica. Los comandos específicos del dispositivo físico
+      (ATTACKMODE, LEDs, botón) se aceptan por compatibilidad pero no hacen nada en un entorno virtual,
+      con advertencia explícita en la consola.</p>
+      ${ej("Carga «04 · Variables y bucle WHILE» y luego quita el WHILE sustituyéndolo por 5 líneas repetidas: comprueba que ambas versiones producen el mismo resultado.")}` },
+    { title: "Sintaxis básica", html: `
+      <h2>5. Sintaxis</h2>
+      <p>Una instrucción por línea. Las mayúsculas/minúsculas no importan en los comandos. Los
+      comentarios usan <code>REM</code> (línea) o el bloque <code>REM_BLOCK … END_REM</code>.
+      Las constantes de compilación se definen con <code>DEFINE #NOMBRE valor</code> y se
+      sustituyen textualmente al parsear.</p>
+      ${code("REM comentario de una línea\nREM_BLOCK\n  comentario\n  de varias líneas\nEND_REM\nDEFINE #MENSAJE Hola clase\nSTRING #MENSAJE")}
+      ${warn("Los argumentos de STRING/STRINGLN son literales: el texto va tal cual, sin interpretar variables.")}
+      ${ej("Define una constante con tu nombre y escríbela en el editor simulado.")}` },
+    { title: "Comandos principales", html: `
+      <h2>6. Comandos</h2>
+      <p>Los esenciales de inyección: <code>STRING</code>, <code>STRINGLN</code> (con ENTER final),
+      bloques <code>STRING … END_STRING</code> (colapsa líneas) y <code>STRINGLN … END_STRINGLN</code>
+      (here-doc, conserva saltos). Teclas: <code>ENTER SPACE TAB ESC BACKSPACE DELETE</code>,
+      cursores (<code>UP DOWN LEFT RIGHT</code> y alias <code>*ARROW</code>), <code>PAGEUP PAGEDOWN
+      HOME END INSERT PRINTSCREEN MENU PAUSE F1–F12</code>. Modificadores encadenables:
+      <code>CTRL ALT SHIFT GUI COMMAND OPTION</code> — por ejemplo <code>CTRL ALT DELETE</code>.
+      Especiales: <code>HOLD/RELEASE</code>, <code>INJECT_MOD</code>, <code>DELAY</code>,
+      <code>REPEAT n</code> (legado 1.0), <code>RANDOM_*</code>.</p>
+      ${code("GUI r\nDELAY 500\nSTRINGLN notepad\nDELAY 500\nSTRINGLN texto con ENTER al final\nCTRL s\n")}
+      <p>La lista completa con sintaxis, ejemplo y estado de implementación está en el autocompletado
+      (escribe en el editor) y en el hover de cada palabra.</p>
+      ${ej("Con el autocompletado (Ctrl+Espacio no hace falta: escribe 3 letras), inserta comandos que no recuerdes y pásales el ratón por encima para ver su documentación.")}` },
+    { title: "Modificadores", html: `
+      <h2>7. Modificadores</h2>
+      <p>Un combo es una línea con modificadores y una tecla final: <code>CTRL s</code>,
+      <code>GUI r</code>, <code>CTRL ALT DELETE</code>. Los modificadores se mantienen pulsados
+      mientras se pulsa la tecla y se sueltan después. <code>COMMAND</code> es el equivalente macOS
+      de GUI y <code>OPTION</code> el de ALT. <code>INJECT_MOD GUI</code> pulsa y suelta el
+      modificador sin tecla adicional.</p>
+      <p><code>HOLD</code> y <code>RELEASE</code> mantienen teclas durante varias instrucciones:
+      en el escritorio simulado verás cómo los caracteres escritos mientras se mantiene SHIFT salen
+      en mayúsculas — igual que con un teclado físico.</p>
+      ${code("HOLD SHIFT\nSTRING abc\nRELEASE SHIFT\nREM produce \"ABC\" porque Shift estaba mantenido")}
+      ${ej("Carga la plantilla 02 y añade <code>CTRL ALT t</code> al final: mira en la consola cómo se registra el combo aunque el escritorio no tenga acción asignada.")}` },
+    { title: "Delays y timing", html: `
+      <h2>8. Delays</h2>
+      <p><code>DELAY n</code> espera n milisegundos. El mínimo oficial es 20 ms: valores menores
+      generan una advertencia (el motor no los altera). Los delays existen para que el sistema
+      huésped tenga tiempo de reaccionar: abrir un menú, lanzar una app, cargar una ventana.</p>
+      <p>En el IDE, el control <b>Velocidad</b> escala los delays del simulador (2×, 10×, 100×)
+      para no esperar tiempos reales en las pruebas; en la pestaña Timeline se muestra el tiempo
+      real consumido por cada instrucción.</p>
+      ${code("GUI r\nDELAY 500        REM espera a que el diálogo Ejecutar aparezca\nSTRINGLN notepad\nDELAY 500        REM espera a que el editor abra\nSTRINGLN hola\n")}
+      ${warn("Un delay demasiado corto es la causa más común de payloads «que fallan a veces»: la app aún no había abierto. Prueba a bajar el delay de la plantilla 01 a 50 ms y observa.")}` },
+    { title: "Variables y estructuras de control", html: `
+      <h2>9. Variables y estructuras de control</h2>
+      <p>Las variables se declaran con <code>VAR $X = expr</code> y se reasignan con <code>$X = expr</code>.
+      Son <b>enteros sin signo de 16 bits</b> (0–65535, con envolvimiento) o booleanos TRUE/FALSE.
+      Operadores: aritméticos <code>+ - * / % ^</code>, comparaciones <code>== != &lt; &gt; &lt;= &gt;=</code>,
+      lógicos <code>&amp;&amp; ||</code> y bit a bit <code>&amp; | &lt;&lt; &gt;&gt;</code>.</p>
+      ${code("VAR $I = 0\nWHILE ( $I < 3 )\nSTRINGLN repito\n$I = ( $I + 1 )\nEND_WHILE\nIF ( $I == 3 ) THEN\nSTRINGLN tres veces\nELSE\nSTRINGLN otra cosa\nEND_IF")}
+      <p>Las funciones se definen con <code>FUNCTION nombre() … END_FUNCTION</code>, se llaman como
+      <code>nombre()</code> y pueden devolver valores con <code>RETURN</code>. En el laboratorio hay
+      una guardia contra bucles infinitos (WHILE sin salida) para proteger el entorno.</p>
+      ${ej("Crea un contador que escriba números del 1 al 5 usando WHILE y una variable. Luego conviértelo en una función CUENTA(n).")}` },
+    { title: "Funciones", html: `
+      <h2>10. Funciones</h2>
+      <p>Las funciones agrupan instrucciones reutilizables. Se definen con
+      <code>FUNCTION NOMBRE() … END_FUNCTION</code> y se invocan escribiendo <code>NOMBRE()</code>
+      en una línea. <code>RETURN</code> termina la función y devuelve un entero o un booleano.
+      Las variables son globales: una función puede leer y modificar las del resto del payload.</p>
+      ${code("FUNCTION ESCRIBE( )\nSTRINGLN desde la función\nEND_FUNCTION\n\nFUNCTION ES_PAR( $N )\nIF ( ( $N % 2 ) == 0 ) THEN\nRETURN TRUE\nEND_IF\nRETURN FALSE\nEND_FUNCTION\n\nESCRIBE( )\nIF ( ES_PAR( 4 ) ) THEN\nSTRINGLN cuatro es par\nEND_IF")}
+      ${warn("El motor de DuckyLab registra las funciones definidas en el payload y permite llamadas adelantadas (llamar antes de definir), igual que la compilación oficial.")}
+      ${ej("Escribe una función que abra el bloc de notas (GUI r, notepad) y llámala dos veces.")}` },
+    { title: "Perfiles de teclado", html: `
+      <h2>11. Perfiles de teclado</h2>
+      <p>DuckyLab trae tres distribuciones basadas en los datos de xkeyboard-config (freedesktop):
+      <b>EN-US</b>, <b>ES-ES (España)</b> y <b>ES-419 (Latinoamérica)</b>. Cada perfil define qué
+      tecla física y qué modificadores produce cada carácter:</p>
+      <table class="tbl-timeline"><tr><th>Carácter</th><th>EN-US</th><th>ES-ES</th><th>ES-419</th></tr>
+      <tr><td>@</td><td>Shift+2</td><td>AltGr+2</td><td>AltGr+2</td></tr>
+      <tr><td>ñ</td><td>— (no existe)</td><td>tecla ñ (AC10)</td><td>tecla ñ (AC10)</td></tr>
+      <tr><td>#</td><td>Shift+3</td><td>AltGr+3</td><td>Shift+3</td></tr>
+      <tr><td>~</td><td>Shift+\`</td><td>AltGr+4</td><td>AltGr+ñ</td></tr>
+      <tr><td>á</td><td>— (no existe)</td><td>tecla muerta ´ + a</td><td>tecla muerta ´ + a</td></tr></table>
+      <p>Las <b>teclas muertas</b> se modelan como pulsaciones reales: escribir «á» genera
+      [dead_acute, A] y el huésped compone el glifo, como con un teclado físico. El apóstrofo ASCII
+      «'» <i>no existe</i> en ES-ES (su tecla produce la tilde muerta): el motor lo reporta como
+      no mapeable en vez de fingir un resultado.</p>
+      ${ej("Ejecuta <code>STRING #~'á</code> con los tres perfiles y compara consola y escritorio. ¿Por qué falla cada carácter en cada perfil?")}` },
+    { title: "Depuración (debugging)", html: `
+      <h2>12. Depuración</h2>
+      <p>El debugger de DuckyLab funciona sobre el mismo motor que ejecuta el payload:</p>
+      <p><b>Breakpoints:</b> clic en el número de línea (o botón «＋ Breakpoint»). Con 🐞 Depurar,
+      la ejecución se pausa ANTES de la línea marcada. <b>Paso a paso:</b> ⤵ Paso ejecuta una
+      instrucción; ⏭ Sobre entra en funciones con un solo paso. ⏸ pausa, ⏵ Seguir continúa,
+      ■ detiene de inmediato.</p>
+      <p>Panel Debugger: breakpoints activos, variables y contexto en vivo, errores. Consola
+      inferior: <b>Timeline</b> (cada instrucción con su tiempo real), <b>Teclas</b> (registro de
+      pulsaciones físicas) y <b>Variables</b>. Con backend, el mismo flujo corre en el servidor y
+      puedes observar la pantalla de la VM pausada antes de continuar.</p>
+      ${ej("Carga la plantilla 08, marca un breakpoint en la línea 3 y depura con ⤵ Paso. Observa el timeline y las variables en cada paso.")}` },
+    { title: "Ejecución y entornos", html: `
+      <h2>13. Ejecución</h2>
+      <p>El selector <b>Destino</b> decide dónde se ejecuta el payload:</p>
+      <p><b>Escritorio simulado</b> (Windows/Linux SIMULADO): disponible siempre, incluso sin
+      backend. No es una VM ni un SO real: reproduce fielmente el efecto del teclado — foco de
+      ventanas, combos, Bloq Mayús, teclas muertas — y es el entorno de aprendizaje.</p>
+      <p><b>QEMU/KVM:</b> con un backend desplegado en un host con virtualización, los payloads se
+      inyectan por QMP en máquinas Windows/Linux reales y aisladas. Si el entorno no tiene KVM,
+      el proveedor se muestra NO DISPONIBLE con el motivo exacto: nunca se finge una ejecución.</p>
+      <p><b>macOS:</b> por licencia de Apple solo puede ejecutarse sobre hardware Apple; la
+      integración (agente sobre Mac dedicado) queda preparada como extensión P2. No se simula.</p>
+      ${warn("Regla de oro del laboratorio: los payloads solo se ejecutan en el entorno seleccionado. No existe canal desde el payload hacia tu equipo real.")}
+      ${ej("Ejecuta la plantilla 01 en «Simulado · Windows» y en «Simulado · Linux». Observa cómo cambian los títulos de las ventanas.")}` },
+    { title: "Errores comunes", html: `
+      <h2>14. Errores comunes</h2>
+      <p>El validador señala archivo/línea/columna y causa de cada problema, con sugerencias
+      («¿quiso decir…?»):</p>
+      <p><b>DUCKY-S002 comando no reconocido</b> — typo o comando inventado. <b>DUCKY-S010 bloque
+      sin cerrar</b> — falta END_IF/END_WHILE/END_STRINGLN. <b>DUCKY-S004 paréntesis</b> — IF/WHILE
+      exigen <code>( condición )</code>. <b>DUCKY-R001 variable no declarada</b> — usa VAR antes.
+      <b>DUCKY-W002 carácter no mapeable</b> — el perfil de teclado elegido no tiene ese carácter
+      (p. ej. ñ en EN-US). <b>DUCKY-W003 delay mínimo</b> — DELAY &lt; 20 ms. <b>DUCKY-W004
+      comando de dispositivo</b> — ATTACKMODE etc. no tienen efecto virtual.</p>
+      ${code("REM errores a propósito — pega esto y mira la consola:\nTIPEx hola\nWHILE ( $X > 1 )\nSTRING sin fin\n")}
+      ${ej("Pega el bloque anterior, ejecuta y corrige los errores uno a uno hasta que el validador no dé ningún error.")}` },
+    { title: "Pruebas en entornos virtualizados", html: `
+      <h2>15. Pruebas en entornos virtualizados</h2>
+      <p>Flujo recomendado para validar un payload de forma segura:</p>
+      <p><b>1)</b> valida la sintaxis (errores en consola). <b>2)</b> ejecuta en el escritorio
+      simulado a velocidad 100×. <b>3)</b> depura con breakpoints para entender el flujo.
+      <b>4)</b> prueba con los tres perfiles de teclado si tu payload escribe texto.
+      <b>5)</b> con backend+KVM: crea snapshot del estado inicial, ejecuta en la VM real,
+      revisa el timeline y restaura el snapshot. <b>6)</b> guarda la versión del proyecto
+      (Ctrl+S) y consulta el historial de ejecuciones.</p>
+      <p>El historial registra: nombre del payload, versión del lenguaje, sistema objetivo,
+      perfil de teclado, fecha, duración, resultado y errores — igual que el backend persistente
+      (ver <code>docs/06-QA-pruebas.md</code> para qué pruebas están automatizadas).</p>
+      ${ej("Completa el ciclo completo: plantilla 01 → validar → simular a 100× → breakpoint en DELAY → snapshot → restaurar → guardar versión.")}` },
+  ];
+}
+function buildDocs() { return buildDocsInner(); }
+/* ==================================================================
+   UI del IDE: editor con resaltado/breakpoints/autocompletado/hover,
+   proyectos (localStorage), plantillas, historial, ejecución local o
+   vía backend API, visor del escritorio simulado, debugger y docs.
+   ================================================================== */
+const UI = (() => {
+  const $ = id => document.getElementById(id);
+  const toastEl = $("toast");
+  let toastTimer;
+  function toast(msg, kind) {
+    toastEl.textContent = msg; toastEl.className = kind || "";
+    toastEl.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.style.display = "none"; }, 3500);
+  }
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  /* ------------------------------------------------------------ estado */
+  const S = {
+    projects: [], currentId: null, breakpoints: new Set(),
+    desktop: new SimDesktop("WINDOWS", "en-us"),
+    snapshots: {}, mode: "local", backend: null, exec: null,
+    history: [], lastErrors: [], vars: {}, timeline: [], keyLog: [],
+    running: false, paused: false, interp: null, apiExecId: null,
+    apiWs: null, versionCounter: {},
+  };
+  const LS = { load() { try { return JSON.parse(localStorage.getItem("duckylab_v1") || "{}"); } catch (e) { return {}; } },
+               save() { localStorage.setItem("duckylab_v1", JSON.stringify({
+                 projects: S.projects, currentId: S.currentId, history: S.history.slice(-50),
+                 versionCounter: S.versionCounter })); } };
+
+  /* ------------------------------------------------------- resaltado */
+  const CMD_WORDS = new Set(Object.keys(DATA.commands ? {} : {}));
+  (DATA.commands || []).forEach(c => { const m = c.name.split(" ")[0].split("/")[0]; if (m) CMD_WORDS.add(m.toUpperCase()); });
+  ["STRING", "STRINGLN", "DELAY", "VAR", "IF", "THEN", "ELSE", "END_IF", "WHILE",
+   "END_WHILE", "FUNCTION", "END_FUNCTION", "RETURN", "REPEAT", "DEFINE", "REM",
+   "REM_BLOCK", "END_REM", "HOLD", "RELEASE", "INJECT_MOD", "RESET",
+   "STOP_PAYLOAD", "RESTART_PAYLOAD", "END_STRING", "END_STRINGLN",
+   "END_BUTTON", "BUTTON_DEF"].forEach(w => CMD_WORDS.add(w));
+  const CTRL_WORDS = new Set(["IF", "THEN", "ELSE", "END_IF", "WHILE", "END_WHILE",
+    "FUNCTION", "END_FUNCTION", "RETURN", "REPEAT", "DEFINE", "REM_BLOCK",
+    "END_REM", "END_STRING", "END_STRINGLN", "END_BUTTON"]);
+  function escapeHtml(s) { return esc(s); }
+  function highlightLine(line) {
+    let out = "", i = 0;
+    const trimmed = line.trimStart();
+    if (trimmed === "" ) return "";
+    if (trimmed.startsWith("REM ") || trimmed === "REM") return `<span class="k-cmt">${escapeHtml(line)}</span>`;
+    // texto literal STRING/STRINGLN
+    const mStr = /^(STRINGLN|STRING)(\s+)(.*)$/.exec(trimmed);
+    if (mStr && !["END_STRING", "END_STRINGLN"].includes(mStr[1])) {
+      return `<span class="k-cmd">${mStr[1]}</span> <span class="k-str">${escapeHtml(mStr[3])}</span>`;
+    }
+    const wordRe = /[A-Za-z_#][A-Za-z0-9_]*|\$\$?[A-Za-z_][A-Za-z0-9_]*|\d+|[^\sA-Za-z0-9_$]+|\s+/g;
+    let m;
+    while ((m = wordRe.exec(line)) !== null) {
+      const tk = m[0];
+      if (/^\$/.test(tk)) out += `<span class="k-var">${escapeHtml(tk)}</span>`;
+      else if (/^#/.test(tk)) out += `<span class="k-var">${escapeHtml(tk)}</span>`;
+      else if (/^\d+$/.test(tk)) out += `<span class="k-num">${tk}</span>`;
+      else if (/^[A-Za-z_]/.test(tk)) {
+        const up = tk.toUpperCase();
+        if (CMD_WORDS.has(up)) out += `<span class="${CTRL_WORDS.has(up) ? "k-ctl" : "k-cmd"}">${tk}</span>`;
+        else out += escapeHtml(tk);
+      } else out += escapeHtml(tk);
+      i = m.index + tk.length;
+    }
+    return out;
+  }
+
+  /* ----------------------------------------------------------- editor */
+  const ta = $("code-textarea"), pre = $("hl-pre"), gutter = $("gutter-inner"),
+        scroll = $("editor-scroll"), layer = $("editor-layer"),
+        curLineBox = $("current-line-box"), hoverTip = $("hover-tip"),
+        acBox = $("autocomplete");
+  function renderEditor() {
+    const lines = ta.value.split("\n");
+    pre.innerHTML = lines.map(l => highlightLine(l)).join("\n") + "\n";
+    gutter.innerHTML = lines.map((l, i) => {
+      const n = i + 1;
+      return `<div class="gutter-line${S.breakpoints.has(n) ? " bp" : ""}" data-line="${n}">${n}</div>`;
+    }).join("");
+    const cur = (ta.value.slice(0, ta.selectionStart).split("\n")).length;
+    curLineBox.style.top = ((cur - 1) * 21 + 8) + "px";
+    layer.style.width = "max-content";
+  }
+  ta.addEventListener("input", () => { renderEditor(); saveCurrent(false); });
+  ta.addEventListener("scroll", () => { pre.scrollTop = 0; });
+  ta.addEventListener("keyup", renderEditor);
+  ta.addEventListener("click", renderEditor);
+  gutter.addEventListener("click", e => {
+    const el = e.target.closest(".gutter-line");
+    if (!el) return;
+    const n = Number(el.dataset.line);
+    if (S.breakpoints.has(n)) S.breakpoints.delete(n); else S.breakpoints.add(n);
+    renderEditor(); renderBpList();
+    if (S.dbg) S.dbg.setBreakpoints([...S.breakpoints]);
+  });
+  /* autocompletado */
+  const AC_ITEMS = (DATA.commands || []).map(c => ({
+    name: c.name.split(" ")[0].split("/")[0], syntax: c.syntax, status: c.status,
+    desc: c.description,
+  })).concat([
+    { name: "STRINGLN (bloque)", syntax: "STRINGLN … END_STRINGLN" },
+    { name: "STRING (bloque)", syntax: "STRING … END_STRING" },
+    { name: "REM_BLOCK", syntax: "REM_BLOCK … END_REM" },
+  ]);
+  let acSel = 0, acItems = [];
+  function showAutocomplete() {
+    const upto = ta.value.slice(0, ta.selectionStart);
+    const m = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(upto);
+    if (!m || m[1].length < 1) { hideAutocomplete(); return; }
+    const q = m[1].toUpperCase();
+    acItems = AC_ITEMS.filter(c => c.name.toUpperCase().startsWith(q) || c.name.includes(q));
+    if (!acItems.length) { hideAutocomplete(); return; }
+    acSel = 0;
+    acBox.innerHTML = acItems.map((c, i) =>
+      `<div class="ac-item${i === 0 ? " sel" : ""}" data-i="${i}"><span>${esc(c.name)}</span><small>${c.status === "pending" ? "pendiente" : ""}</small></div>`).join("");
+    acBox.style.display = "block";
+    const pos = getCaretPx();
+    acBox.style.left = Math.min(pos.x, scroll.clientWidth - 260) + "px";
+    acBox.style.top = (pos.y + 24) + "px";
+  }
+  function hideAutocomplete() { acBox.style.display = "none"; }
+  function applyAutocomplete() {
+    const item = acItems[acSel];
+    if (!item) return;
+    const upto = ta.value.slice(0, ta.selectionStart);
+    const m = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(upto);
+    const start = ta.selectionStart - (m ? m[1].length : 0);
+    let insert = item.syntax.split(" ")[0];
+    if (item.syntax.includes("…")) insert += " " + item.syntax.slice(item.syntax.split(" ")[0].length + 1);
+    ta.setRangeText(insert, start, ta.selectionStart, "end");
+    hideAutocomplete(); renderEditor(); ta.focus();
+  }
+  acBox.addEventListener("mousedown", e => {
+    const el = e.target.closest(".ac-item");
+    if (el) { acSel = Number(el.dataset.i); applyAutocomplete(); e.preventDefault(); }
+  });
+  function getCaretPx() {
+    const upto = ta.value.slice(0, ta.selectionStart).split("\n");
+    return { x: 60 + (upto[upto.length - 1].length * 7.8), y: (upto.length - 1) * 21 + 8 };
+  }
+  ta.addEventListener("keydown", e => {
+    if (acBox.style.display === "block") {
+      if (e.key === "ArrowDown") { acSel = Math.min(acSel + 1, acItems.length - 1); updateAcSel(); e.preventDefault(); return; }
+      if (e.key === "ArrowUp") { acSel = Math.max(acSel - 1, 0); updateAcSel(); e.preventDefault(); return; }
+      if (e.key === "Enter" || e.key === "Tab") { applyAutocomplete(); e.preventDefault(); return; }
+      if (e.key === "Escape") { hideAutocomplete(); return; }
+    }
+    if (e.key === "Tab") { ta.setRangeText("\t", ta.selectionStart, ta.selectionEnd, "end"); e.preventDefault(); renderEditor(); }
+  });
+  function updateAcSel() {
+    acBox.querySelectorAll(".ac-item").forEach((el, i) => el.classList.toggle("sel", i === acSel));
+  }
+  /* hover con documentación */
+  ta.addEventListener("mousemove", e => {
+    if (hoverTip.style.display === "block") return;
+    const pos = ta.selectionStart; // aprox: usa la palabra bajo el cursor
+    const words = ta.value.slice(0, pos).split(/\s/);
+    return;
+  });
+  ta.addEventListener("keyup", e => { if (e.key === " ") hoverWord(); });
+  ta.addEventListener("mousemove", evt => { hoverWord(evt); });
+  function hoverWord(evt) {
+    const val = ta.value;
+    let start = ta.selectionStart;
+    if (evt) {
+      const rect = ta.getBoundingClientRect();
+      const x = evt.clientX - rect.left + scroll.scrollLeft, y = evt.clientY - rect.top + scroll.scrollTop;
+      const line = Math.floor((y - 8) / 21);
+      const col = Math.floor((x - 12) / 7.8);
+      const lines = val.split("\n");
+      if (line < 0 || line >= lines.length) { hoverTip.style.display = "none"; return; }
+      const chars = lines[line];
+      start = lines.slice(0, line).join("\n").length + (line ? 1 : 0) + Math.max(0, col);
+      if (start > val.length) { hoverTip.style.display = "none"; return; }
+    }
+    let a = start, b = start;
+    while (a > 0 && /[A-Za-z0-9_$#]/.test(val[a - 1])) a--;
+    while (b < val.length && /[A-Za-z0-9_$#]/.test(val[b])) b++;
+    const word = val.slice(a, b).toUpperCase().replace(/^\$/, "");
+    if (!word || !CMD_WORDS.has(word)) { hoverTip.style.display = "none"; return; }
+    const cmd = (DATA.commands || []).find(c => c.name.split(" ")[0].split("/")[0].toUpperCase() === word);
+    if (!cmd) { hoverTip.style.display = "none"; return; }
+    const stCls = { implemented: "impl", simulated: "impl", device_only: "impl dev", pending: "impl pend" }[cmd.status] || "impl";
+    const stTxt = { implemented: "✓ implementado", simulated: "✓ implementado (entorno virtual)",
+      device_only: "aceptado · no-op en entorno virtual", pending: "pendiente — no implementado" }[cmd.status] || cmd.status;
+    hoverTip.innerHTML = `<div class="cmd">${esc(cmd.name)}</div>
+      <div class="st">${esc(cmd.syntax)} · ${esc(cmd.version)}</div>
+      <pre>${esc(cmd.example)}</pre>
+      <div class="exp">${esc(cmd.expected)}</div>
+      <div style="margin-top:6px">${esc(cmd.description)}</div>
+      <div class="impl ${cmd.status === "pending" ? "pend" : ""}">${stTxt}</div>`;
+    hoverTip.style.display = "block";
+    const pos = getCaretPx();
+    hoverTip.style.left = Math.min(pos.x, Math.max(10, scroll.clientWidth - 440)) + "px";
+    hoverTip.style.top = (pos.y + 26) + "px";
+  }
+  ta.addEventListener("mouseleave", () => { hoverTip.style.display = "none"; });
+
+  /* ------------------------------------------------------ errores squiggle */
+  function renderErrors(issues) {
+    S.lastErrors = issues.filter(i => i.level === "error");
+    renderEditor();
+    const errs = S.lastErrors;
+    if (errs.length) {
+      UI.log("error", `sintaxis: ${errs[0].message}${errs[0].line ? " (línea " + errs[0].line + ")" : ""}`);
+    }
+  }
+
+  /* ---------------------------------------------------------- proyectos */
+  function newProjectObj(name, code) {
+    return { id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+             name, code: code || "", description: "", target_os: "WINDOWS",
+             layout: "en-us", versions: [], createdAt: Date.now(), updatedAt: Date.now() };
+  }
+  function loadState() {
+    const d = LS.load();
+    if (d.projects && d.projects.length) {
+      S.projects = d.projects; S.currentId = d.currentId || d.projects[0].id;
+    } else {
+      const p = newProjectObj("Mi primer payload",
+        "REM mi primer payload educativo\nDELAY 500\nSTRINGLN Hola, DuckyLab!\n");
+      S.projects = [p]; S.currentId = p.id;
+    }
+    S.history = d.history || [];
+    S.versionCounter = d.versionCounter || {};
+  }
+  function current() { return S.projects.find(p => p.id === S.currentId); }
+  function saveCurrent(bumpVersion) {
+    const p = current();
+    if (!p) return;
+    if (p.code !== ta.value) {
+      p.code = ta.value; p.updatedAt = Date.now();
+      if (bumpVersion) {
+        S.versionCounter[p.id] = (S.versionCounter[p.id] || 0) + 1;
+        p.versions.push({ n: S.versionCounter[p.id], code: p.code, message: "guardado", at: Date.now() });
+        toast("Versión " + S.versionCounter[p.id] + " guardada", "ok");
+      }
+      LS.save();
+    } else if (bumpVersion) toast("Sin cambios que guardar");
+    renderVersionList();
+  }
+  function openProject(id) {
+    S.currentId = id;
+    const p = current();
+    ta.value = p.code || "";
+    S.breakpoints.clear();
+    renderEditor(); renderProjList(); renderVersionList(); renderBpList();
+  }
+  function renderProjList() {
+    $("proj-list").innerHTML = S.projects.map(p => `
+      <div class="proj-item${p.id === S.currentId ? " active" : ""}" data-id="${p.id}">
+        <div style="min-width:0"><div class="name">${esc(p.name)}</div>
+        <div class="meta">${new Date(p.updatedAt).toLocaleString()}</div></div>
+        <div class="actions">
+          <button data-act="dup" title="Duplicar">⧉</button>
+          <button data-act="del" title="Eliminar">🗑</button>
+        </div>
+      </div>`).join("");
+    $("proj-list").querySelectorAll(".proj-item").forEach(el => {
+      el.addEventListener("click", e => {
+        const act = e.target.closest("button");
+        const id = el.dataset.id;
+        if (act && act.dataset.act === "dup") {
+          const src = S.projects.find(p => p.id === id);
+          const c = newProjectObj(src.name + " (copia)", src.code);
+          S.projects.unshift(c); LS.save(); renderProjList(); toast("Proyecto duplicado", "ok");
+        } else if (act && act.dataset.act === "del") {
+          S.projects = S.projects.filter(p => p.id !== id);
+          if (S.currentId === id && S.projects.length) S.currentId = S.projects[0].id;
+          LS.save(); openProject(S.currentId || null);
+          if (!S.projects.length) { const p = newProjectObj("Nuevo proyecto", ""); S.projects = [p]; S.currentId = p.id; openProject(p.id); }
+          toast("Proyecto eliminado");
+        } else openProject(id);
+      });
+    });
+  }
+  function renderVersionList() {
+    const p = current();
+    const el = $("version-list");
+    if (!p) { el.innerHTML = "—"; return; }
+    el.innerHTML = (p.versions || []).slice().reverse().map(v =>
+      `<div class="hist-item" data-n="${v.n}">v${v.n} · ${esc(v.message)}<br><small>${new Date(v.at).toLocaleTimeString()}</small></div>`).join("")
+      || '<div style="color:var(--fg2);font-size:11px">sin versiones guardadas (Ctrl+S crea una)</div>';
+    el.querySelectorAll(".hist-item").forEach(el2 => el2.addEventListener("click", () => {
+      const v = (p.versions || []).find(x => x.n === Number(el2.dataset.n));
+      if (v) { ta.value = v.code; renderEditor(); toast("Versión v" + v.n + " restaurada en el editor", "ok"); }
+    }));
+  }
+  $("btn-new-proj").addEventListener("click", () => {
+    modalPrompt("Nuevo proyecto", "Nombre del proyecto:", "Payload sin título", name => {
+      const p = newProjectObj(name, "REM " + name + "\nDELAY 500\n");
+      S.projects.unshift(p); S.currentId = p.id; LS.save(); openProject(p.id);
+      toast("Proyecto creado", "ok");
+    });
+  });
+  $("btn-import").addEventListener("click", () => $("file-import").click());
+  $("file-import").addEventListener("change", e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const p = newProjectObj(f.name.replace(/\.(txt|duck)$/i, ""), String(rd.result));
+      S.projects.unshift(p); S.currentId = p.id; LS.save(); openProject(p.id);
+      toast("Importado: " + f.name, "ok");
+    };
+    rd.readAsText(f);
+    e.target.value = "";
+  });
+  $("btn-export").addEventListener("click", () => {
+    const p = current();
+    const blob = new Blob([ta.value], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (p ? p.name.replace(/[^\w\-áéíóúñ ]/g, "").trim() : "payload") + ".txt";
+    a.click(); URL.revokeObjectURL(a.href);
+    toast("Exportado .txt", "ok");
+  });
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveCurrent(true); }
+    if (e.key === "F5") { e.preventDefault(); runPayload(false); }
+    if (e.key === "F9") { e.preventDefault(); runPayload(true); }
+  });
+
+  /* -------------------------------------------------------- plantillas */
+  const TEMPLATES = [
+    { name: "01 · Hola mundo (bloc de notas)", desc: "Abre Ejecutar, lanza el editor y escribe un mensaje.",
+      code: "REM Payload educativo: escribir en el bloc de notas\nDELAY 1000\nGUI r\nDELAY 500\nSTRINGLN notepad\nDELAY 500\nSTRINGLN Hola desde DuckyLab - esto es una prueba inocua\n" },
+    { name: "02 · Atajos y modificadores", desc: "Usa GUI, CTRL, SHIFT y ALT para abrir apps.",
+      code: "REM Atajos de teclado con modificadores\nDELAY 1000\nGUI r\nDELAY 300\nSTRINGLN notepad\nDELAY 400\nSTRING con shift sostenido:\nHOLD SHIFT\nSTRING abc\nRELEASE SHIFT\nENTER\nCTRL s\nDELAY 300\n" },
+    { name: "03 · Delays y jitter", desc: "Tiempo entre instrucciones y aleatoriedad.",
+      code: "REM Delays: mínimo oficial 20 ms\nDELAY 1000\nSTRINGLN empiezo...\nDELAY 500\n$_JITTER_ENABLED = TRUE\n$_JITTER_MAX = 30\nSTRINGLN escribo con jitter\nSTRING abcdef\n" },
+    { name: "04 · Variables y bucle WHILE", desc: "Contador con variables 16 bits y condición.",
+      code: "REM Variables y control de flujo (DS 3.0)\nVAR $I = 0\nVAR $MAX = 5\nWHILE ( $I < $MAX )\nSTRINGLN paso\n$I = ( $I + 1 )\nEND_WHILE\nIF ( $I == $MAX ) THEN\nSTRINGLN terminado\nEND_IF\n" },
+    { name: "05 · Funciones y RETURN", desc: "Define funciones y llámalas.",
+      code: "REM Funciones en DuckyScript 3.0\nFUNCTION SALUDA()\nSTRINGLN hola desde la función\nEND_FUNCTION\nFUNCTION DOS()\nRETURN 2\nEND_FUNCTION\nVAR $N = 0\nSALUDA()\n$N = ( $N + 1 )\nIF ( $N == 1 ) THEN\nSTRINGLN funciono\nEND_IF\n" },
+    { name: "06 · Diferencias de teclado ES vs US", desc: "Escribe ñ, @ y ~ para ver la distribución.",
+      code: "REM Prueba de distribución: elige el perfil en la barra superior\nDELAY 500\nSTRINGLN Mi texto: ñ @ ~ á é í ó ú ü\nREM con EN-US los caracteres ñ/á no existen: verás advertencias\n" },
+    { name: "07 · Aleatorio y cadena segura", desc: "RANDOM_* con caracteres inofensivos.",
+      code: "REM Caracteres aleatorios (educativo)\nDELAY 500\nSTRINGLN token de ejemplo:\nRANDOM_LOWERCASE_LETTER\nRANDOM_LOWERCASE_LETTER\nRANDOM_NUMBER\nRANDOM_NUMBER\nENTER\n" },
+    { name: "08 · Depuración con breakpoints", desc: "Marca breakpoints en el margen y depura paso a paso.",
+      code: "REM Depura este payload: clic en el número de línea para poner un breakpoint\nDELAY 500\nSTRINGLN uno\nSTRINGLN dos\nSTRINGLN tres\nSTRINGLN cuatro\n" },
+  ];
+  function renderTemplates() {
+    $("tpl-list").innerHTML = TEMPLATES.map((t, i) =>
+      `<div class="tpl-item" data-i="${i}">${esc(t.name)}<small>${esc(t.desc)}</small></div>`).join("");
+    $("tpl-list").querySelectorAll(".tpl-item").forEach(el =>
+      el.addEventListener("click", () => {
+        const t = TEMPLATES[Number(el.dataset.i)];
+        ta.value = t.code; renderEditor(); saveCurrent(false);
+        toast("Plantilla cargada: " + t.name, "ok");
+      }));
+  }
+
+  /* --------------------------------------------------------- historial */
+  function pushHistory(entry) {
+    S.history.unshift(entry);
+    S.history = S.history.slice(0, 50);
+    LS.save(); renderHistory();
+  }
+  function renderHistory() {
+    $("hist-list").innerHTML = S.history.map(h =>
+      `<div class="hist-item ${h.result === "completed" ? "ok" : h.result === "error" ? "err" : "stop"}">
+        <b>${esc(h.name)}</b> · ${esc(h.machine)} · ${esc(h.layout)}<br>
+        ${h.result} · ${h.duration} ms · ${new Date(h.at).toLocaleString()}
+        ${h.error ? "<br><small>" + esc(h.error) + "</small>" : ""}</div>`).join("")
+      || '<div style="color:var(--fg2);font-size:11px">sin ejecuciones todavía</div>';
+  }
+
+  /* -------------------------------------------------- consola inferior */
+  function log(level, msg, line) {
+    const body = $("bottom-body");
+    const active = document.querySelector("#bottom-tabs button.active").dataset.tab;
+    const div = document.createElement("div");
+    div.className = "log-line log-" + (level || "info");
+    div.innerHTML = (line ? `<span class="ln">L${line} </span>` : "") + esc(msg);
+    if (active === "console") { body.appendChild(div); body.scrollTop = body.scrollHeight; }
+  }
+  function setBottomTab(tab) {
+    document.querySelectorAll("#bottom-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+    const body = $("bottom-body");
+    if (tab === "console") { body.innerHTML = ""; S.consoleLines.forEach(l => {
+      const div = document.createElement("div");
+      div.className = "log-line log-" + l.level;
+      div.innerHTML = (l.line ? `<span class="ln">L${l.line} </span>` : "") + esc(l.msg);
+      body.appendChild(div); }); body.scrollTop = body.scrollHeight; }
+    else if (tab === "timeline") renderTimeline();
+    else if (tab === "keys") renderKeyLog();
+    else if (tab === "vars") renderVars();
+  }
+  S.consoleLines = [];
+  const origLog = log;
+  log = (level, msg, line) => { S.consoleLines.push({ level, msg, line }); S.consoleLines = S.consoleLines.slice(-300); origLog(level, msg, line); };
+  function renderTimeline() {
+    const t = S.timeline;
+    $("bottom-body").innerHTML = t.length ? `<table class="tbl-timeline">
+      <tr><th>#</th><th>Línea</th><th>Instrucción</th><th>Tiempo</th></tr>
+      ${t.map((x, i) => `<tr><td>${i + 1}</td><td>${x.line}</td><td>${esc(x.stmt)}</td><td>${x.elapsed_ms} ms</td></tr>`).join("")}
+    </table>` : "—";
+  }
+  function renderKeyLog() {
+    $("bottom-body").innerHTML = S.keyLog.slice(-200).map(k =>
+      `<div class="keylog-line">L${k.line} <b>${esc(k.char)}</b> → ${k.strokes.map(s =>
+        esc(s[2] + (s[1].length ? "[" + s[1].join("+") + "]" : ""))).join(" → ")}</div>`).join("")
+      || "—";
+  }
+  function renderVars() {
+    const entries = Object.entries(S.vars || {}).filter(([k]) => !k.startsWith("$_") || true);
+    $("bottom-body").innerHTML = entries.length ?
+      `<div class="vars-grid">${entries.map(([k, v]) => `<span class="vname">${esc(k)}</span><span>${esc(String(v))}</span>`).join("")}</div>` : "—";
+  }
+  document.querySelectorAll("#bottom-tabs button").forEach(b =>
+    b.addEventListener("click", () => setBottomTab(b.dataset.tab)));
+
+  /* -------------------------------------------------- escritorio visual */
+  function renderDesktop(st) {
+    const frame = $("desktop-frame");
+    frame.querySelectorAll(".desk-win, .desktop-bar").forEach(el => el.remove());
+    const pos = { notepad: [14, 34, "58%", "70%"], terminal: [null, 36, "34%", "44%"], run: [null, null, null, null] };
+    let ix = 0;
+    const termPos = [[46, 40, "44%", "52%"], [60, 46, "42%", "48%"]];
+    for (const w of st.windows) {
+      const el = document.createElement("div");
+      el.className = "desk-win" + (st.focus === w.app ? " focused" : "");
+      let p;
+      if (w.app === "notepad") p = [12, 30, "56%", "66%"];
+      else if (w.app === "terminal") p = termPos[Math.min(ix, 1)] || termPos[0];
+      else p = [36, 44, "36%", "26%"];
+      ix++;
+      el.style.left = p[0]; el.style.top = p[1]; el.style.width = p[2]; el.style.height = p[3];
+      let body = "";
+      if (w.app === "notepad") body = esc(w.text) || '<span style="color:var(--fg2)">|</span>';
+      else if (w.app === "terminal") body = w.lines.map(l => "> " + esc(l)).join("\n");
+      else if (w.app === "run") body = "▸ " + esc(UI.runText || "");
+      el.innerHTML = `<div class="win-title"><span>${esc(w.title)}</span><span>${w.saved === false ? "●" : ""}</span></div>
+        <div class="win-body">${body}</div>
+        ${w.note ? `<div class="win-note">${esc(w.note)}</div>` : ""}`;
+      frame.appendChild(el);
+    }
+    const bar = document.createElement("div");
+    bar.className = "desktop-bar";
+    bar.innerHTML = `<span class="app-btn">⊞ inicio</span>
+      ${st.windows.map(w => `<span class="app-btn">${esc(w.title)}</span>`).join("")}
+      <span class="clock">${new Date().toLocaleTimeString()}</span>`;
+    frame.appendChild(bar);
+    const pills = [
+      `<span class="pill ${st.locks.CAPSLOCK ? "on" : ""}">Bloq Mayús ${st.locks.CAPSLOCK ? "ON" : "off"}</span>`,
+      `<span class="pill ${st.locks.NUMLOCK ? "on" : ""}">Bloq Núm ${st.locks.NUMLOCK ? "ON" : "off"}</span>`,
+      `<span class="pill">teclado: ${esc(st.layout)}</span>`,
+      st.held.length ? `<span class="pill on">sostenidos: ${esc(st.held.join("+"))}</span>` : "",
+    ];
+    $("desk-status").innerHTML = pills.join("");
+  }
+
+  /* ----------------------------------------------------- lista de VMs */
+  function renderVMList(data) {
+    const el = $("vm-list");
+    el.innerHTML = "";
+    for (const p of data) {
+      const card = document.createElement("div");
+      card.className = "vm-card";
+      const badgeCls = p.available ? (p.injection_level === "simulation" ? "sim" : "ok") : "no";
+      const badgeTxt = p.available ? (p.injection_level === "simulation" ? "SIMULADO" : "DISPONIBLE") : "NO DISPONIBLE";
+      card.innerHTML = `<div class="vm-name"><span>${esc(labelProvider(p.provider))}</span>
+          <span class="badge ${badgeCls}">${badgeTxt}</span></div>
+        <div class="vm-reason">${esc(p.reason || "")}</div>`;
+      if (p.available && p.provider === "simulator") {
+        const sel = document.createElement("select");
+        sel.innerHTML = p.machines.map(m => `<option value="${m.id}">${esc(m.label)}</option>`).join("");
+        sel.value = S.machineId && S.machineId.startsWith("sim") ? S.machineId : (p.machines[0] && p.machines[0].id) || "";
+        sel.addEventListener("change", () => { S.machineId = sel.value; updateMachineTarget(); });
+        card.appendChild(sel);
+        const acts = document.createElement("div");
+        acts.className = "vm-actions";
+        const mk = (txt, act, cls) => { const b = document.createElement("button"); b.textContent = txt; if (cls) b.className = cls;
+          b.addEventListener("click", () => vmAction(act)); acts.appendChild(b); };
+        mk("Iniciar", "start"); mk("Reiniciar", "reboot"); mk("Apagar", "stop"); mk("Destruir sesión", "reset", "danger");
+        card.appendChild(acts);
+      } else if (!p.available) {
+        const acts = document.createElement("div");
+        acts.className = "vm-actions";
+        const b = document.createElement("button");
+        b.disabled = true; b.title = p.reason;
+        b.textContent = "Máquinas no disponibles";
+        acts.appendChild(b); card.appendChild(acts);
+      }
+      el.appendChild(card);
+    }
+  }
+  function labelProvider(pid) {
+    return { simulator: "Escritorio simulado — laboratorio de teclado",
+             "qemu-kvm": "QEMU/KVM — máquinas virtuales reales",
+             "macos-apple": "macOS sobre hardware Apple (P2)" }[pid] || pid;
+  }
+  async function vmAction(act) {
+    if (S.mode !== "api") {
+      // local: acciones sobre el escritorio simulado
+      if (act === "start" || act === "reboot") { S.desktop.reset(); UI.renderDesktop(S.desktop.state()); toast("Escritorio reiniciado", "ok"); }
+      else if (act === "stop") toast("En modo local el escritorio no se puede apagar (no es una VM)");
+      else if (act === "reset") { S.desktop.reset(); toast("Sesión destruida y escritorio reiniciado", "ok"); }
+      return;
+    }
+    try {
+      const r = await fetch(`/api/vms/simulator/${S.machineId}/${act}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || r.status);
+      toast("Acción " + act + " completada", "ok");
+      if (act === "start" || act === "reboot" || act === "reset") refreshVMs();
+    } catch (e) { toast("Acción fallida: " + e.message, "err"); }
+  }
+
+  /* ---------------------------------------------------------- debugger */
+  function renderBpList() {
+    const el = $("bp-list");
+    el.innerHTML = S.breakpoints.size ? [...S.breakpoints].sort((a, b) => a - b).map(n =>
+      `<span class="bp-chip" data-n="${n}" title="clic para quitar">L${n} ✕</span>`).join("") : "—";
+    el.querySelectorAll(".bp-chip").forEach(ch => ch.addEventListener("click", () => {
+      S.breakpoints.delete(Number(ch.dataset.n)); renderEditor(); renderBpList();
+      if (S.dbg) S.dbg.setBreakpoints([...S.breakpoints]);
+    }));
+  }
+  function renderDbgState() {
+    $("dbg-state").innerHTML = `Estado: <b>${esc(S.running ? (S.paused ? "PAUSADO" : "EJECUTANDO") : (S.finished ? String(S.finished) : "inactivo"))}</b>` +
+      (S.mode === "api" ? " · ejecución vía backend" : " · motor integrado (local)");
+    $("dbg-vars").innerHTML = Object.entries(S.vars || {}).length ?
+      Object.entries(S.vars).map(([k, v]) => `<span class="vname">${esc(k)}</span><span>${esc(String(v))}</span>`).join("") : "—";
+    $("dbg-errors").innerHTML = S.lastErrors.length ?
+      S.lastErrors.map(e => `<div class="log-error">${esc(e.message)} (L${e.line}:${e.col})</div>`).join("") : "—";
+  }
+  $("dbg-bp-add").addEventListener("click", () => {
+    modalPrompt("Añadir breakpoint", "Número de línea:", "1", v => {
+      const n = parseInt(v, 10);
+      if (n >= 1) { S.breakpoints.add(n); renderEditor(); renderBpList();
+        if (S.dbg) S.dbg.setBreakpoints([...S.breakpoints]); }
+    });
+  });
+  $("dbg-bp-clear").addEventListener("click", () => {
+    S.breakpoints.clear(); renderEditor(); renderBpList();
+    if (S.dbg) S.dbg.setBreakpoints([]);
+  });
+
+  /* ------------------------------------------------------- ejecución */
+  function engineSink(e) {
+    if (e.t === "keystroke") S.keyLog.push(e);
+    if (e.t === "statement_start") { S.currentLine = e.line; markCurrentLine(e.line); }
+    if (e.t === "statement_end") { S.timeline.push({ line: e.line, stmt: e.stmt, elapsed_ms: e.elapsed_ms }); if (document.querySelector("#bottom-tabs button.active").dataset.tab === "timeline") renderTimeline(); }
+    if (e.t === "bp_hit" || e.t === "paused") { S.paused = true; renderDbgState(); }
+    if (e.t === "log") log(e.level, e.msg, e.line);
+    if (e.t === "error") { log("error", `[${e.code}] ${e.message}${e.line ? " (L" + e.line + ":" + (e.col || 1) + ")" : ""}`); S.lastErrors = [e]; renderDbgState(); }
+    if (e.t === "assign") { S.vars[e.var] = e.value; renderVars(); renderDbgState(); }
+    if (e.t === "bp_list") { S.breakpoints = new Set(e.lines); renderEditor(); renderBpList(); }
+    if (e.t === "execution_started") { S.running = true; S.paused = false; S.finished = null; S.timeline = []; S.keyLog = []; S.vars = {}; $("exec-status").textContent = "ejecutando…"; renderDbgState(); }
+    if (e.t === "execution_finished") { S.running = false; S.paused = false; S.finished = e.result; $("exec-status").textContent = `${e.result} · ${e.duration_ms} ms`; log(e.result === "completed" ? "ok" : e.result === "error" ? "error" : "warn", `ejecución: ${e.result} (${e.duration_ms} ms)`); renderDbgState(); }
+  }
+  function markCurrentLine(line) {
+    gutter.querySelectorAll(".gutter-line").forEach(el =>
+      el.classList.toggle("current", Number(el.dataset.line) === line));
+    const el = gutter.querySelector(".gutter-line.current");
+    if (el) el.scrollIntoView({ block: "nearest" });
+    curLineBox.style.top = ((line - 1) * 21 + 8) + "px";
+  }
+  async function runPayload(debugMode) {
+    saveCurrent(false);
+    const code = ta.value;
+    const issues = validateSourceJS(code);
+    const errors = issues.filter(i => i.level === "error");
+    if (errors.length) {
+      renderErrors(issues);
+      toast("Corrige los errores de sintaxis antes de ejecutar (ver consola)", "err");
+      return;
+    }
+    S.timeline = []; S.keyLog = []; S.vars = {}; S.lastErrors = issues;
+    if (S.mode === "api") { await runViaApi(code, debugMode); return; }
+    // -------- modo local: motor integrado + escritorio simulado --------
+    if (S.running) { toast("Ya hay una ejecución en curso; deténala primero", "err"); return; }
+    const layout = $("sel-layout").value;
+    S.desktop.setLayout(layout);
+    const speed = parseFloat($("sel-speed").value);
+    const machineOs = S.machineId && S.machineId.includes("linux") ? "LINUX" : "WINDOWS";
+    S.desktop.osName = machineOs; S.desktop.reset();
+    const injector = new DesktopInjector(S.desktop);
+    const dbg = new DebugCtl(engineSink);
+    dbg.setBreakpoints([...S.breakpoints]);
+    let stmts;
+    try { stmts = new Parser(code).parse(); }
+    catch (e) { engineSink({ t: "error", ...e }); renderDbgState(); return; }
+    const interp = new InterpreterJS(stmts, { layout, injector, sink: engineSink,
+      dbg, delayScale: speed, osName: machineOs });
+    S.interp = interp; S.dbg = dbg;
+    const t0 = performance.now();
+    pushHistory({ name: (current() || {}).name || "sin título", machine: machineOs + " (simulado)",
+      layout, result: "…", duration: "…", at: Date.now() });
+    try {
+      const res = await interp.run();
+      S.history[0].result = res.result;
+      const dur = Math.round(performance.now() - t0);
+      S.history[0].duration = dur;
+      engineSink({ t: "execution_finished", result: res.result, duration_ms: dur });
+    } catch (e) {
+      S.history[0].result = "error";
+      S.history[0].duration = Math.round(performance.now() - t0);
+      engineSink({ t: "execution_finished", result: "error", duration_ms: Math.round(performance.now() - t0) });
+      engineSink({ t: "error", code: e.code || "DUCKY-R099", message: e.message, line: e.line, col: e.col });
+    }
+    LS.save(); renderHistory(); renderDbgState();
+  }
+  async function runViaApi(code, debugMode) {
+    try {
+      const r = await fetch("/api/executions", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, layout: $("sel-layout").value,
+          provider: "simulator", machine_id: S.machineId || "sim-windows",
+          target_os: (S.machineId || "sim-windows").includes("linux") ? "LINUX" : "WINDOWS",
+          breakpoints: debugMode ? [...S.breakpoints] : [],
+          payload_name: (current() || {}).name || "sin título",
+          options: { delay_scale: parseFloat($("sel-speed").value) } }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 422 && j.detail && j.detail.issues) {
+          S.lastErrors = j.detail.issues; renderDbgState();
+          j.detail.issues.forEach(i => log("error", `[${i.code}] ${i.message} (L${i.line})`));
+        } else log("error", "backend: " + (j.detail || r.status));
+        toast("El backend rechazó la ejecución", "err");
+        return;
+      }
+      const { execution_id } = await r.json();
+      S.apiExecId = execution_id;
+      $("exec-status").textContent = "ejecutando en backend…";
+      connectApiWs(execution_id);
+    } catch (e) { log("error", "backend inaccesible: " + e.message); }
+  }
+  function connectApiWs(execution_id) {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    try {
+      const ws = new WebSocket(`${proto}//${location.host}/ws/executions/${execution_id}`);
+      S.apiWs = ws;
+      ws.onmessage = ev => {
+        const e = JSON.parse(ev.data);
+        if (e.t === "keystroke") S.keyLog.push(e);
+        if (e.t === "statement_start") markCurrentLine(e.line);
+        if (e.t === "assign") { S.vars[e.var] = e.value; renderVars(); }
+        if (e.t === "bp_hit" || e.t === "paused") { S.paused = true; renderDbgState(); }
+        if (e.t === "log") log(e.level, e.msg, e.line);
+        if (e.t === "error") { S.lastErrors = [e]; log("error", `[${e.code}] ${e.message} (L${e.line}:${e.col || 1})`); renderDbgState(); }
+        if (e.t === "screen" && e.state) UI.renderDesktop(e.state);
+        if (e.t === "execution_finished") { S.running = false; $("exec-status").textContent = `${e.result} · ${e.duration_ms} ms`; renderDbgState(); }
+      };
+      ws.onerror = () => log("warn", "WebSocket del backend no disponible; los eventos llegan por sondeo");
+    } catch (e) { log("warn", "WS no disponible: " + e.message); }
+  }
+  $("btn-run").addEventListener("click", () => runPayload(false));
+  $("btn-debug").addEventListener("click", () => runPayload(true));
+  $("btn-pause").addEventListener("click", () => {
+    if (S.mode === "api" && S.apiExecId) apiControl("pause");
+    else if (S.dbg) S.dbg.pause();
+  });
+  $("btn-resume").addEventListener("click", () => {
+    if (S.mode === "api" && S.apiExecId) apiControl("resume");
+    else if (S.dbg) S.dbg.resumeRun();
+    S.paused = false; renderDbgState();
+  });
+  $("btn-step").addEventListener("click", () => {
+    if (S.mode === "api" && S.apiExecId) apiControl("step", "into");
+    else if (S.dbg) S.dbg.step("into");
+    S.paused = false; renderDbgState();
+  });
+  $("btn-step-over").addEventListener("click", () => {
+    if (S.mode === "api" && S.apiExecId) apiControl("step", "over");
+    else if (S.dbg) S.dbg.step("over");
+    S.paused = false; renderDbgState();
+  });
+  $("btn-stop").addEventListener("click", () => {
+    if (S.mode === "api" && S.apiExecId) apiControl("stop");
+    else if (S.dbg) S.dbg.stop();
+    S.paused = false; renderDbgState();
+  });
+  async function apiControl(action, mode) {
+    try {
+      await fetch(`/api/executions/${S.apiExecId}/control`, { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, mode: mode || "into" }) });
+    } catch (e) { toast("control falló: " + e.message, "err"); }
+  }
+  $("btn-desk-reset").addEventListener("click", () => {
+    if (S.mode === "api") { vmAction("reboot"); return; }
+    S.desktop.reset(); UI.renderDesktop(S.desktop.state());
+  });
+  $("btn-snap").addEventListener("click", () => {
+    const name = "snap-" + new Date().toISOString().slice(11, 19);
+    if (S.mode === "api") { vmActionSnapshot(name); return; }
+    S.snapshots[name] = JSON.parse(JSON.stringify(S.desktop.state()));
+    S.snapshots.last = name;
+    toast("Snapshot del escritorio simulado creado: " + name, "ok");
+  });
+  async function vmActionSnapshot(name) {
+    try {
+      const r = await fetch(`/api/vms/simulator/${S.machineId}/snapshot`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const j = await r.json();
+      if (r.ok) { S.snapshots[name] = j.snapshot_id; S.snapshots.last = name; toast("Snapshot creado en el backend: " + j.snapshot_id, "ok"); }
+      else throw new Error(j.detail || r.status);
+    } catch (e) { toast("snapshot falló: " + e.message, "err"); }
+  }
+  $("btn-restore").addEventListener("click", async () => {
+    const name = S.snapshots.last;
+    if (!name) { toast("No hay snapshots todavía", "err"); return; }
+    if (S.mode === "api") {
+      try {
+        const r = await fetch(`/api/vms/simulator/${S.machineId}/restore`,
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: S.snapshots[name] }) });
+        if (!r.ok) throw new Error((await r.json()).detail || r.status);
+        const st = await (await fetch(`/api/vms/simulator/${S.machineId}/screen`)).json();
+        UI.renderDesktop(st); toast("Entorno restaurado al snapshot " + name, "ok");
+      } catch (e) { toast("restauración falló: " + e.message, "err"); }
+      return;
+    }
+    const snap = S.snapshots[name];
+    if (!snap) { toast("Snapshot no encontrado", "err"); return; }
+    S.desktop.windows = JSON.parse(JSON.stringify(snap.windows));
+    S.desktop.focus = snap.focus;
+    S.desktop.locks = { ...snap.locks };
+    S.desktop.log = [...(snap.log || []), `[restaurado snapshot ${name}]`];
+    UI.renderDesktop(S.desktop.state());
+    toast("Entorno simulado restaurado: " + name, "ok");
+  });
+
+  /* ------------------------------------------------------------ modal */
+  function modalPrompt(title, label, value, cb) {
+    const back = $("modal-back"), m = $("modal");
+    m.innerHTML = `<h3>${esc(title)}</h3>
+      <div class="row"><label>${esc(label)}</label>
+      <input type="text" id="modal-input" value="${esc(value)}"></div>
+      <div class="foot"><button id="modal-cancel">Cancelar</button>
+      <button id="modal-ok" class="primary">Aceptar</button></div>`;
+    back.classList.add("show");
+    const input = $("modal-input"); input.focus(); input.select();
+    $("modal-cancel").onclick = () => back.classList.remove("show");
+    $("modal-ok").onclick = () => { back.classList.remove("show"); cb(input.value); };
+    input.addEventListener("keydown", e => { if (e.key === "Enter") $("modal-ok").click(); });
+    back.onclick = e => { if (e.target === back) back.classList.remove("show"); };
+  }
+
+  /* --------------------------------------------------- modos local/API */
+  async function detectBackend() {
+    try {
+      const r = await fetch("/api/audit", { signal: AbortSignal.timeout(1500) });
+      if (r.ok) {
+        const data = await r.json();
+        S.mode = "api"; S.backend = data;
+        $("mode-chip").textContent = "backend conectado · API REST + WebSocket";
+        $("mode-chip").className = "api";
+        log("ok", "backend detectado: ejecuciones, proyectos e historial persistente disponibles");
+        renderVMList(await (await fetch("/api/vms")).json());
+        return;
+      }
+    } catch (e) { /* sin backend */ }
+    S.mode = "local";
+    $("mode-chip").textContent = "modo local (motor integrado)";
+    $("mode-chip").className = "local";
+    log("info", "sin backend: el IDE funciona en modo local con el motor integrado y el escritorio simulado");
+    renderVMList(localVMData());
+  }
+  function localVMData() {
+    return [
+      { provider: "simulator", available: true, injection_level: "simulation",
+        reason: "laboratorio de teclado simulado en el navegador: reproduce el efecto del payload en un escritorio virtual; NO es un sistema operativo real ni una VM",
+        machines: [ { id: "sim-windows", label: "Windows (SIMULADO)", os_name: "WINDOWS", state: "running" },
+                    { id: "sim-linux", label: "Linux XFCE (SIMULADO)", os_name: "LINUX", state: "running" } ] },
+      { provider: "qemu-kvm", available: false, injection_level: "none",
+        reason: "requiere un backend con /dev/kvm y máquinas definidas (DUCKYLAB_QEMU_MACHINES). El entorno actual no reporta VMs: sin evidencia, no se afirma nada.",
+        machines: [] },
+      { provider: "macos-apple", available: false, injection_level: "none",
+        reason: "licencia Apple: macOS solo puede ejecutarse sobre hardware Apple. Integración P2 mediante agente remoto en un Mac dedicado. No se simula macOS.",
+        machines: [] },
+    ];
+  }
+
+  /* ------------------------------------------------ máquina y layout */
+  function updateMachineTarget() {
+    const isLinux = (S.machineId || "").includes("linux");
+    if (S.mode === "local") {
+      S.desktop.osName = isLinux ? "LINUX" : "WINDOWS";
+      S.desktop.setLayout($("sel-layout").value);
+      UI.renderDesktop(S.desktop.state());
+    }
+    log("info", `destino: ${S.machineId} (${isLinux ? "LINUX" : "WINDOWS"}) · teclado ${$("sel-layout").value}`);
+  }
+  $("sel-machine").addEventListener("change", e => { S.machineId = e.target.value; updateMachineTarget(); });
+  $("sel-layout").addEventListener("change", e => {
+    if (S.mode === "local") { S.desktop.setLayout(e.target.value); UI.renderDesktop(S.desktop.state()); }
+    log("info", "distribución del teclado: " + e.target.value);
+  });
+  function fillMachineSelect() {
+    $("sel-machine").innerHTML = `
+      <option value="sim-windows">Simulado · Windows</option>
+      <option value="sim-linux">Simulado · Linux XFCE</option>`;
+  }
+
+  /* ---------------------------------------------------------- pestañas */
+  document.querySelectorAll(".side-tabs button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".side-tabs button").forEach(x => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".side-pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + b.dataset.pane));
+  }));
+  document.querySelectorAll(".right-tabs button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".right-tabs button").forEach(x => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".right-pane").forEach(p => p.classList.toggle("active", p.id === "rpane-" + b.dataset.rpane));
+    if (b.dataset.rpane === "lab") UI.renderDesktop(S.desktop.state());
+  }));
+
+  /* ------------------------------------------------------- documentación */
+  const DOCS = buildDocs();
+  function renderDocs() {
+    const sel = $("docs-select");
+    sel.innerHTML = DOCS.map((d, i) => `<option value="${i}">${i + 1}. ${esc(d.title)}</option>`).join("");
+    sel.addEventListener("change", () => { $("docs-body").innerHTML = DOCS[Number(sel.value)].html; $("docs-body").scrollTop = 0; });
+    $("docs-body").innerHTML = DOCS[0].html + cmdSearchHTML();
+    wireCmdSearch();
+  }
+
+  /* ------------------------------------------------------- formateo */
+  const FORMAT_KEYWORDS = ["STRINGLN","STRING","DELAY","REM_BLOCK","END_REM","END_STRING",
+    "END_STRINGLN","END_BUTTON","BUTTON_DEF","INJECT_MOD","STOP_PAYLOAD","RESTART_PAYLOAD",
+    "VAR","IF","THEN","ELSE","END_IF","WHILE","END_WHILE","FUNCTION","END_FUNCTION",
+    "RETURN","REPEAT","DEFINE","HOLD","RELEASE","CAPSLOCK","NUMLOCK","SCROLLOCK",
+    "GUI","WINDOWS","COMMAND","OPTION","CTRL","CONTROL","SHIFT","ALT","ESC","ESCAPE",
+    "ENTER","SPACE","TAB","BACKSPACE","DELETE","DEL","UP","DOWN","LEFT","RIGHT",
+    "UPARROW","DOWNARROW","LEFTARROW","RIGHTARROW","PAGEUP","PAGEDOWN","HOME","END",
+    "INSERT","PRINTSCREEN","MENU","APP","PAUSE","BREAK","RESET","ATTACKMODE","LED_R",
+    "LED_G","LED_OFF","LED_SETUP","WAIT_FOR_BUTTON_PRESS","RANDOM_LOWERCASE_LETTER",
+    "RANDOM_UPPERCASE_LETTER","RANDOM_LETTER","RANDOM_NUMBER","RANDOM_SPECIAL",
+    "RANDOM_CHAR","SAVE_HOST_KEYBOARD_LOCK_STATE","RESTORE_HOST_KEYBOARD_LOCK_STATE"];
+  function formatPayload() {
+    const lines = ta.value.split("\n").map(line => {
+      let l = line.replace(/[\t ]+$/, "");
+      const m = /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*)(.*)$/.exec(l);
+      if (m && FORMAT_KEYWORDS.includes(m[2].toUpperCase()))
+        l = m[1] + m[2].toUpperCase() + (m[4] ? " " + m[4] : "");
+      return l;
+    });
+    // colapsar 2+ líneas vacías seguidas y recortar inicio/fin
+    const out = [];
+    for (const l of lines) {
+      if (l === "" && out.length && out[out.length - 1] === "") continue;
+      out.push(l);
+    }
+    ta.value = out.join("\n").replace(/^\n+/, "").replace(/\n+$/, "") + "\n";
+    renderEditor(); saveCurrent(false);
+    toast("Payload formateado", "ok");
+  }
+  $("btn-format").addEventListener("click", formatPayload);
+
+  /* ---------------------------------------- búsqueda de instrucciones (docs) */
+  function cmdSearchHTML() {
+    return `<input type="text" id="cmd-search" placeholder="Buscar instrucción… (p. ej. STRING, HOLD, WHILE)"
+      style="width:100%;margin:8px 0;padding:6px 10px;font-size:12.5px">
+      <div id="cmd-search-results"></div>`;
+  }
+  function wireCmdSearch() {
+    const input = document.getElementById("cmd-search");
+    const res = document.getElementById("cmd-search-results");
+    const render = q => {
+      q = (q || "").trim().toUpperCase();
+      const rows = (DATA.commands || []).filter(c =>
+        !q || c.name.toUpperCase().includes(q) || c.syntax.toUpperCase().includes(q));
+      res.innerHTML = rows.length ? `<table class="tbl-timeline">${rows.map(c =>
+        `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.syntax)}</td>
+         <td>${{implemented:"✓",simulated:"✓ sim",device_only:"no-op",pending:"pendiente"}[c.status] || c.status}</td></tr>`).join("")}</table>`
+        : '<span style="color:var(--fg2)">sin resultados</span>';
+    };
+    input.addEventListener("input", () => render(input.value));
+    render("");
+  }
+
+  /* --------------------------------------------------------- arranque */
+  function init() {
+    loadState();
+    fillMachineSelect();
+    S.machineId = "sim-windows";
+    renderTemplates(); renderHistory(); renderBpList(); renderDocs();
+    openProject(S.currentId);
+    UI.renderDesktop(S.desktop.state());
+    renderDbgState();
+    window.__deskRender = st => UI.renderDesktop(st);
+    window.__deskLog = (lvl, msg) => log(lvl, msg);
+    detectBackend();
+    log("info", "DuckyLab listo. Escribe un payload y pulsa ▶ Ejecutar (F5) o 🐞 Depurar (F9).");
+    log("info", "Clic en el número de línea del editor para añadir/quitar breakpoints.");
+  }
+  document.addEventListener("DOMContentLoaded", init);
+  if (document.readyState !== "loading") init();
+
+  return { toast, log, renderDesktop, renderEditor, modalPrompt, runText: "",
+    get state() { return S; } };
+})();
+</script>
+</body>
+</html>
