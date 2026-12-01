@@ -1,23 +1,45 @@
-"""DuckyLab — aplicación web FastAPI.
+"""DuckyLab — servidor FastAPI para Vercel.
 
-Sirve el IDE estático en ``/``, la API REST en ``/api`` y los eventos de
-ejecución en tiempo real por WebSocket en ``/ws/executions/{id}``.
+Serves el IDE estático en ``/`` y la API REST en ``/api``.
+Esta versión está preparada para desplegarse en Vercel como Function.
 """
+
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+# Configurar path para importar el engine de Duckylab
+# En Vercel, el directorio del proyecto es el root
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Añadir engine a path
+_ENGINE_DIR = _PROJECT_ROOT / "engine"
+if str(_ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_ENGINE_DIR))
+
 from duckylab_engine import (COMMANDS, LANGUAGE_VERSION, __version__,
                              known_layouts, validate_source)
 from duckylab_engine.command_registry import command_index
 
-from .providers import build_providers
-from .runner import ExecutionManager
-from .store import Store
+# Importar módulos del proyecto (ahora como imports absolutos)
+try:
+    from providers import build_providers
+    from runner import ExecutionManager
+    from store import Store
+except ImportError:
+    # Fallback para Vercel: importar desde engine si es necesario
+    from duckylab_engine import build_providers as _build_providers
+    from duckylab_engine import ExecutionManager as _ExecutionManager
+    from duckylab_engine import Store as _Store
+    build_providers = _build_providers
+    ExecutionManager = _ExecutionManager
+    Store = _Store
 
 app = FastAPI(title="DuckyLab API", version=__version__)
 
@@ -27,7 +49,7 @@ MANAGER = ExecutionManager(STORE, PROVIDERS)
 
 FRONTEND = os.environ.get(
     "DUCKYLAB_FRONTEND",
-    os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "index.html"))
+    str(_PROJECT_ROOT.parent / "index.html"))
 
 API_KEY = os.environ.get("DUCKYLAB_API_KEY", "").strip()
 MAX_CODE_LENGTH = int(os.environ.get("DUCKYLAB_MAX_CODE", "20000"))
@@ -43,7 +65,8 @@ async def require_key(request: Request):
         raise HTTPException(status_code=401, detail="API key inválida")
 
 
-# ------------------------------------------------------------------ modelos
+# --- modelos ---
+
 class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = ""
@@ -88,7 +111,8 @@ class VMActionIn(BaseModel):
     name: str = ""
 
 
-# -------------------------------------------------------------------- salud
+# --- salud ---
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "engine": __version__,
@@ -182,7 +206,10 @@ def layouts():
 def commands():
     return {"language_version": LANGUAGE_VERSION,
             "commands": COMMANDS,
-            "index": {k: v["status"] for k, v in command_index().items()}}
+            "index": {k: v["status"] for k, v in command_index().items()}
+
+
+}
 
 
 @app.post("/api/validate")
@@ -190,7 +217,8 @@ def validate(body: ValidateIn):
     return {"issues": validate_source(body.code)}
 
 
-# ---------------------------------------------------------------- proyectos
+# --- proyectos ---
+
 @app.get("/api/projects")
 def list_projects():
     return STORE.list_projects()
@@ -252,7 +280,8 @@ def project_version(pid: str, version_no: int):
     return v
 
 
-# --------------------------------------------------------------- ejecuciones
+# --- ejecuciones ---
+
 @app.post("/api/executions")
 def start_execution(body: ExecutionIn):
     if not body.code.strip():
@@ -312,7 +341,8 @@ def execution_state(eid: str):
     return runner.state()
 
 
-# ------------------------------------------------------------------ WebSocket
+# --- WebSocket ---
+
 @app.websocket("/ws/executions/{eid}")
 async def ws_execution(ws: WebSocket, eid: str):
     runner = MANAGER.get(eid)
@@ -337,7 +367,8 @@ async def ws_execution(ws: WebSocket, eid: str):
         MANAGER.unsubscribe(eid, ws)
 
 
-# -------------------------------------------------------------------- estático
+# --- estático ---
+
 @app.get("/")
 def index():
     if os.path.exists(FRONTEND):
